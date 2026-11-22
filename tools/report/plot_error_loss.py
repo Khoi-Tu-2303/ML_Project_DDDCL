@@ -1,13 +1,11 @@
 """Vẽ biểu đồ "Error loss for <dataset>" (mean qua các seed) kèm khung zoom, theo file config.
 
-Dùng:  python tools/plot/plot_error_loss.py configs/plot_error_loss.yaml
-       python tools/plot/plot_error_loss.py configs/plot_error_loss.yaml --output outputs/figures/x.png
-       python tools/plot/plot_error_loss.py configs/plot_error_loss.yaml --output-dir outputs/figures/other
+Dùng:  python tools/report/plot_error_loss.py --config configs/plot_error_loss.yaml
+       python tools/report/plot_error_loss.py --config configs/plot_error_loss.yaml --output outputs/figures/x.png
 Đầu vào : <runs_dir>/<dataset>_<strategy>_s<seed>/trace.jsonl                 (source: ours, mặc định)
           <author_dir>/<Dataset>/<STRATEGY>/run_XX.json → history["loss"]     (source: author)
-Đầu ra  : ảnh ghi vào config["output_dir"] với tên file lấy từ config["output"]
-          (mặc định outputs/figures/r1_error_loss.png). Thứ tự ưu tiên: --output (đường dẫn đầy đủ)
-          > --output-dir / config["output_dir"] (+ tên file của "output") > config["output"].
+Đầu ra  : một ảnh tại config["output"] (đường dẫn đầy đủ gồm cả tên file, mặc định
+          outputs/figures/r1_error_loss.png); --output ghi đè.
 
 Config (YAML hoặc JSON) quyết định: dataset nào / panel nào, so sánh chiến lược nào,
 mỗi đường màu gì + nét liền hay đứt, khung zoom ra sao. Xem configs/plot_error_loss.yaml.
@@ -55,16 +53,24 @@ def load_curve(run_dir: Path, metric: str) -> tuple[np.ndarray, np.ndarray]:
     return np.array(epochs), np.array([by_epoch[e] for e in epochs], dtype=float)
 
 
-def collect(runs_dir: Path, dataset: str, strategy: str, metric: str, seeds):
-    """Trả (epoch, ma trận seeds×epochs) hoặc None nếu chưa có run."""
-    dirs = [d for d in runs_dir.glob(f"{dataset}_{strategy}_s*")
-            if (d / "trace.jsonl").exists() and d.name.rsplit("_s", 1)[1].isdigit()]
+def collect(runs_dir: Path, dataset: str, strategy: str, metric: str, seeds, run_suffix: str = ""):
+    """Trả (epoch, ma trận seeds×epochs) hoặc None nếu chưa có run.
+
+    run_suffix: hậu tố của tên thư mục run, vd "_author_arch" cho outputs/runs_author_arch/.
+    """
+    def seed_of(d: Path) -> str:
+        name = d.name[: len(d.name) - len(run_suffix)] if run_suffix else d.name
+        return name.rsplit("_s", 1)[1]
+
+    dirs = [d for d in runs_dir.glob(f"{dataset}_{strategy}_s*{run_suffix}")
+            if (d / "trace.jsonl").exists() and (not run_suffix or d.name.endswith(run_suffix))
+            and seed_of(d).isdigit()]
     if seeds is not None:
         wanted = {int(s) for s in seeds}
-        dirs = [d for d in dirs if int(d.name.rsplit("_s", 1)[1]) in wanted]
+        dirs = [d for d in dirs if int(seed_of(d)) in wanted]
     if not dirs:
         return None
-    dirs.sort(key=lambda p: int(p.name.rsplit("_s", 1)[1]))
+    dirs.sort(key=lambda p: int(seed_of(p)))
     curves = [load_curve(d, metric) for d in dirs]
     n = min(len(c[0]) for c in curves)
     return curves[0][0][:n], np.stack([c[1][:n] for c in curves])
@@ -100,7 +106,8 @@ def plot_panel(ax, panel: dict, cfg: dict) -> None:
         if source == "author":
             got = collect_author(author_dir, panel["dataset"], s["id"], metric)
         else:
-            got = collect(runs_dir, panel["dataset"], s["id"], metric, cfg.get("seeds"))
+            got = collect(runs_dir, panel["dataset"], s["id"], metric, cfg.get("seeds"),
+                          panel.get("run_suffix", cfg.get("run_suffix", "")))
         if got is None:
             print(f"[skip] {panel['dataset']} / {s['id']}: không có run ({source})")
             continue
@@ -143,20 +150,15 @@ def plot_panel(ax, panel: dict, cfg: dict) -> None:
         mark_inset(ax, axins, loc1=l1, loc2=l2, fc="none", ec="0.7", lw=0.8)
 
 
-def output_path(cfg: dict, output: str | None, output_dir: str | None) -> Path:
-    """--output (full path) > output_dir (+ file name of `output`) > `output` > default."""
-    if output:
-        return resolve(output)
-    out_cfg = cfg.get("output", "outputs/figures/r1_error_loss.png")
-    out_dir = output_dir or cfg.get("output_dir")
-    return resolve(out_dir) / Path(out_cfg).name if out_dir else resolve(out_cfg)
+def output_path(cfg: dict, output: str | None) -> Path:
+    """--output > config["output"] > default (đường dẫn đầy đủ gồm tên ảnh)."""
+    return resolve(output or cfg.get("output", "outputs/figures/r1_error_loss.png"))
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("config", help="file YAML/JSON, vd configs/plot_error_loss.yaml")
-    ap.add_argument("--output", help="ghi đè đường dẫn ảnh đầu ra (đầy đủ)")
-    ap.add_argument("--output-dir", help="ghi đè output_dir của config (giữ tên file của `output`)")
+    ap.add_argument("--config", required=True, help="file YAML/JSON, vd configs/plot_error_loss.yaml")
+    ap.add_argument("--output", help="ghi đè đường dẫn ảnh đầu ra của config (đầy đủ, gồm tên file)")
     args = ap.parse_args()
 
     cfg = load_config(resolve(args.config))
@@ -172,7 +174,7 @@ def main() -> None:
     if cfg.get("suptitle"):
         fig.suptitle(cfg["suptitle"], fontsize=13)
     fig.tight_layout()
-    out = output_path(cfg, args.output, args.output_dir)
+    out = output_path(cfg, args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, facecolor="white")
     print(out)

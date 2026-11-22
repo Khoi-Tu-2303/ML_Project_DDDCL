@@ -6,7 +6,6 @@ Verifies according to docs/07_VERIFICATION.md (E / ensemble):
 3. ID alignment and automatic re-ordering when predictions arrive out-of-order.
 4. Integrity rejections for missing IDs, duplicate IDs, or mismatched y_true labels.
 5. Pairwise disagreement diversity calculation.
-6. End-to-end controlled 6-NN ensemble functionality.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from dddcl.ensemble import (
     MemberPrediction,
     align_member_predictions,
     compute_pairwise_disagreement,
-    evaluate_controlled_6nn_ensemble,
     hard_voting_with_tie_break,
 )
 
@@ -129,8 +127,8 @@ class TestIDAlignmentAndReordering:
             align_member_predictions([m1, m2], expected_ids=["id_A"])
 
 
-class TestDiversityAndControlledEnsemble:
-    """Verify diversity metrics and controlled 6-NN baseline."""
+class TestDiversity:
+    """Verify diversity metrics."""
 
     def test_pairwise_disagreement_calculation(self) -> None:
         """Compute exact pairwise disagreement fraction."""
@@ -146,32 +144,3 @@ class TestDiversityAndControlledEnsemble:
         votes_identical = np.zeros((4, 3), dtype=np.int64)
         assert compute_pairwise_disagreement(votes_identical) == 0.0
 
-    def test_controlled_6nn_ensemble_synthetic(self) -> None:
-        """End-to-end test of controlled 6-NN ensemble on synthetic linearly separable data."""
-        np.random.seed(42)
-        X_train = np.random.randn(20, 2).astype(np.float32)
-        y_train = (X_train[:, 0] > 0).astype(np.int64)
-        train_ids = [f"train_{i}" for i in range(20)]
-
-        X_test = np.random.randn(10, 2).astype(np.float32)
-        y_test = (X_test[:, 0] > 0).astype(np.int64)
-        test_ids = [f"test_{i}" for i in range(10)]
-
-        res = evaluate_controlled_6nn_ensemble(
-            processed_X_train=X_train,
-            y_train=y_train,
-            train_ids=train_ids,
-            processed_X_test=X_test,
-            y_test=y_test,
-            test_ids=test_ids,
-            dataset_id="test_synthetic",
-            base_seed=42,
-            epochs=3,
-        )
-
-        assert res.ensemble_type == "controlled_6nn_ensemble"
-        assert res.num_members == 6
-        assert len(res.member_ids) == 6
-        assert "accuracy" in res.metrics
-        assert res.metrics["sample_count"] == 10
-        assert res.actual_compute_cost["total_optimizer_steps"] > 0

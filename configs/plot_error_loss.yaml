@@ -1,13 +1,12 @@
 # Config for tools/plot_error_loss.py ("Error loss for <dataset>" with a zoom inset).
-# Run: python tools/plot/plot_error_loss.py configs/plot_error_loss.yaml
+# Run: python tools/report/plot_error_loss.py --config configs/plot_error_loss.yaml
 #
 # Strategy ids: no_curriculum, self_paced, ddcl_point, ddcl_density, sp_ddcl_point, sp_ddcl_density
 # linestyle: solid | dashed | dotted | dashdot   (or "-", "--", ":", "-.")
 # color: matplotlib color name or hex code.
 
-runs_dir: outputs/runs_final_class_blocks          # holds <dataset>_<strategy>_s<seed>/trace.jsonl
-output_dir: outputs/figures             # image goes here; file name comes from `output` (--output-dir overrides)
-output: r1_error_loss_clean1_banknote_block_class.png
+runs_dir: outputs/single_model        # holds <dataset>_<strategy>_s<seed>/trace.jsonl
+output: outputs/figures/error_loss_clean1_banknote.png   # full path incl. image name (--output overrides)
 metric: train_loss                      # trace.jsonl column: train_loss | val_loss | ...
 ylabel: Loss
 xlabel: Epoch

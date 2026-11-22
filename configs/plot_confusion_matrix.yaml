@@ -1,20 +1,18 @@
 # Config for tools/plot_confusion_matrix.py ("Confusion Matrix for <dataset> / <strategy>").
-# Run: python tools/plot/plot_confusion_matrix.py configs/plot_confusion_matrix.yaml
+# Run: python tools/report/plot_confusion_matrix.py --config configs/plot_confusion_matrix.yaml
 #
 # Strategy ids: no_curriculum, self_paced, ddcl_point, ddcl_density, sp_ddcl_point, sp_ddcl_density
 # Dataset ids:  breast_cancer_diagnostic, cancer, clean1, banknote, haberman, liver, pima, new_thyroid,
 #               isolet, optical_digits  (only those with runs in runs_dir)
 
-runs_dir: outputs/runs_final                    # holds <dataset>_<strategy>_s<seed>/metrics.json
-layout: separate                                # separate = one image per panel | grid = all panels in one image
-output_dir: outputs/figures/confusion_matrices  # used when layout: separate
-output: outputs/figures/confusion_matrices.png  # used when layout: grid
-ncols: 2                                        # grid layout only
+runs_dir: outputs/single_model                  # holds <dataset>_<strategy>_s<seed>/metrics.json
+output: outputs/figures/confusion_matrices.png  # full path incl. image name; all panels in ONE image (--output overrides)
+ncols: 2                                        # panels per row
 dpi: 150
 cmap: viridis
 colorbar: true
 # annot_fontsize: 7                             # null = auto from number of classes
-# figsize: [14, 6]                              # grid: whole image; separate: see figsize_small/large
+# figsize: [14, 6]                              # whole image; default = per-panel size below x grid
 figsize_small: [6, 5]                           # <= 15 classes
 figsize_large: [7.5, 6.5]                       # > 15 classes (e.g. ISOLET, 26 classes)
 

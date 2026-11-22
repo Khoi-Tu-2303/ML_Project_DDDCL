@@ -169,6 +169,19 @@ class ExperimentTracker:
             except Exception:
                 pass
 
+    def log_summary(self, summary: Mapping[str, Any]) -> None:
+        """Record final scalar results on the W&B run summary (no-op when W&B is off)."""
+        if self._wandb_run is None:
+            return
+        try:
+            scalars = {
+                k: v for k, v in summary.items()
+                if isinstance(v, (int, float, str, bool))
+            }
+            self._wandb_run.summary.update(scalars)
+        except Exception:
+            pass
+
     def finish(self) -> None:
         """Finalize tracking session."""
         if self._wandb_run is not None:

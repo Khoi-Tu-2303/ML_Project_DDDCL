@@ -3,7 +3,7 @@
 Follows protocols from docs/04_PROTOCOLS.md, docs/07_VERIFICATION.md,
 and docs/11_TRACKING_REPORTS.md:
 - Aggregates R1 headline runs across seeds.
-- Aggregates R2 ensemble configurations (DDCL-6, Standard NN+SVM, Controlled 6-NN).
+- Aggregates R2 ensemble configurations (DDCL-6, Standard NN+SVM).
 - Aggregates R3 sensitivity analysis on initial lambda thresholds.
 - Calculates exact sample standard deviation (ddof=1) and population standard deviation (ddof=0).
 - Compares against transcribed paper baseline numbers from Table 1, 2, 3 of Dynamic DDCL (2025).
@@ -38,13 +38,11 @@ PAPER_REFERENCE_BENCHMARKS = {
         "r2_ensemble_600": {
             "standard_nn_svm": 90.323,
             "ddcl_6strategy": 96.774,
-            "controlled_6nn": None,
             "source": "dynamic-ddcl.pdf Table 3 (p. 9, row 'Haberman\\'s Survival', 600 epochs/member, 30 runs)",
         },
         "r2_ensemble_200": {
             "standard_nn_svm": None,
             "ddcl_6strategy": None,
-            "controlled_6nn": None,
             "source": "Team intermediate evaluation (200 epochs/member, 30 runs)",
         },
     },
@@ -61,13 +59,11 @@ PAPER_REFERENCE_BENCHMARKS = {
         "r2_ensemble_600": {
             "standard_nn_svm": 95.455,
             "ddcl_6strategy": 100.000,
-            "controlled_6nn": None,
             "source": "dynamic-ddcl.pdf Table 3 (p. 9, row 'New-Thyroid', 600 epochs/member, 30 runs)",
         },
         "r2_ensemble_200": {
             "standard_nn_svm": None,
             "ddcl_6strategy": None,
-            "controlled_6nn": None,
             "source": "Team intermediate evaluation (200 epochs/member, 30 runs)",
         },
     },
@@ -84,13 +80,11 @@ PAPER_REFERENCE_BENCHMARKS = {
         "r2_ensemble_600": {
             "standard_nn_svm": None,  # Not reported in Table 3 of paper
             "ddcl_6strategy": None,
-            "controlled_6nn": None,
             "source": "dynamic-ddcl.pdf Table 3 does not include Banknote (Team Extension)",
         },
         "r2_ensemble_200": {
             "standard_nn_svm": None,
             "ddcl_6strategy": None,
-            "controlled_6nn": None,
             "source": "Team intermediate evaluation (200 epochs/member, 30 runs)",
         },
     },
@@ -178,7 +172,6 @@ def aggregate_r2_ensemble(
     ensemble_types = [
         ("ddcl_6strategy", "DDCL-6 Strategy Ensemble"),
         ("standard_nn_svm", "Standard Paper Baseline (NN+SVM)"),
-        ("controlled_6nn", "Controlled 6-NN Baseline"),
     ]
     records = []
 
@@ -190,7 +183,11 @@ def aggregate_r2_ensemble(
             disagreements = []
 
             for seed in seeds:
-                res_path = ensembles_dir / etype_dir / f"{d}_s{seed}.json"
+                # Layout written by tools/run/run_ensemble.py: <dir>/<dataset>_<ensemble>_s<seed>/metrics.json.
+                # Fall back to the legacy flat layout (<dir>/<ensemble>/<dataset>_s<seed>.json, used by the pilot).
+                res_path = ensembles_dir / f"{d}_{etype_dir}_s{seed}" / "metrics.json"
+                if not res_path.is_file():
+                    res_path = ensembles_dir / etype_dir / f"{d}_s{seed}.json"
                 if res_path.is_file():
                     try:
                         with open(res_path, "r", encoding="utf-8") as f:
@@ -356,13 +353,17 @@ def generate_reproduction_report(
         "",
         "## 2. Thí nghiệm R2: Đối chiếu Các Cấu hình Ensemble",
         "",
-        "### 2a. Giao thức Trung gian R2 (200 Epochs/Member — 30 Seeds)",
-        "",
-        "Đánh giá cấu hình Ensemble từ các thành viên huấn luyện 200 epochs (kết quả trung gian của nhóm):",
-        "",
-        dataframe_to_markdown_simple(df_r2),
-        "",
     ])
+
+    if not df_r2.empty:
+        lines.extend([
+            "### 2a. Giao thức Trung gian R2 (200 Epochs/Member — 30 Seeds)",
+            "",
+            "Đánh giá cấu hình Ensemble từ các thành viên huấn luyện 200 epochs (kết quả trung gian của nhóm):",
+            "",
+            dataframe_to_markdown_simple(df_r2),
+            "",
+        ])
 
     if not df_r2_600.empty:
         lines.extend([
@@ -371,7 +372,6 @@ def generate_reproduction_report(
             "Đánh giá cấu hình Ensemble với đúng **600 epochs/thành viên** theo giao thức Table 3 của bài báo gốc:",
             "- **DDCL-6 Ensemble**: 6 mạng nơ-ron huấn luyện theo 6 chiến lược curriculum, 600 epochs/mạng.",
             "- **Standard Paper Baseline**: 1 mạng NN (no_curriculum, 600 epochs) + 1 SVM RBF ($C=1.0$).",
-            "- **Controlled 6-NN Baseline**: 6 mạng NN độc lập (no_curriculum, 600 epochs), kiểm soát đa dạng hóa ngẫu nhiên.",
             "",
             dataframe_to_markdown_simple(df_r2_600),
             "",
@@ -394,7 +394,7 @@ def generate_reproduction_report(
     else:
         lines.extend([
             "- **Tỷ lệ Hòa phiếu (Tie Rate)**: Trên bài toán 3 lớp `new_thyroid`, việc kết hợp 6 thành viên dẫn đến tỷ lệ hòa phiếu đáng kể (trung bình 8 - 12 mẫu bị hòa). Quyết định D09 (tie-break dựa vào train class prior độc lập với test set) đảm bảo quá trình suy luận hoàn toàn khách quan.",
-            "- **Độ Đa dạng Dự đoán (Pairwise Disagreement)**: `DDCL-6` và `Controlled 6-NN` thể hiện mức độ bất đồng dự đoán dao động từ 3% đến 18% tùy tập dữ liệu, phản ánh tính đa dạng thực sự giữa các thành viên mạng.",
+            "- **Độ Đa dạng Dự đoán (Pairwise Disagreement)**: `DDCL-6` thể hiện mức độ bất đồng dự đoán dao động từ 3% đến 18% tùy tập dữ liệu, phản ánh tính đa dạng thực sự giữa các thành viên mạng.",
         ])
 
     lines.extend([
@@ -425,13 +425,13 @@ def generate_reproduction_report(
         "   - Toàn bộ dữ liệu thực nghiệm hiện được ghi nhận và lưu trữ cục bộ đầy đủ qua file `trace.jsonl` (từng epoch) và `metrics.json` tại từng thư mục run.",
         "   - Script `tools/sync_wandb.py` đã sẵn sàng để đồng bộ lên dashboard W&B công khai khi được cấu hình API key và URL dự án.",
         "3. **Phân định rõ ràng số lượng Training Runs, Ensemble Evaluations và Kết quả Tái sử dụng**:",
-        "   - **Training runs (các lượt huấn luyện mô hình thực sự - không đếm trùng)**: Tổng cộng **2.070 lượt huấn luyện mô hình** (không tính pilot):",
+        "   - **Training runs (các lượt huấn luyện mô hình thực sự - không đếm trùng)**: Tổng cộng **1.080 lượt huấn luyện mô hình** (không tính pilot):",
         "     * R1 Headline (200 epochs): **540 runs** (3 datasets × 6 strategies × 30 seeds, 100% train mới).",
-        "     * R2 200 epochs (thành viên mới): **630 runs** (3 datasets × 30 seeds × [1 SVM + 6 Controlled NNs]).",
-        "     * R2 600 epochs (huấn luyện độc lập 600 epochs trên phần phân công cá nhân): **780 runs** (2 datasets: `haberman` [390] và `new_thyroid` [390] × 30 seeds × [6 DDCL NNs + 1 SVM + 6 Controlled NNs]).",
+        "     * R2 200 epochs: **0 runs train mới** (tái sử dụng dự đoán của R1 Headline; chỉ fit thêm SVM).",
+        "     * R2 600 epochs (huấn luyện độc lập 600 epochs trên phần phân công cá nhân): **420 runs** (2 datasets: `haberman` [210] và `new_thyroid` [210] × 30 seeds × [6 DDCL NNs + 1 SVM]).",
         "     * R3 Sensitivity (200 epochs, train mới): **120 runs** (2 datasets × 2 mốc mới $\\lambda \\in \\{0.2, 0.6\\} \\times 30$ seeds).",
         "     * *(Lưu ý quan trọng về R3: Thí nghiệm R3 có tổng cộng 180 kết quả đánh giá qua 30 seeds, nhưng mốc $\\lambda=0.4$ tái sử dụng nguyên vẹn 60 runs từ R1 `sp_ddcl_point` do cùng cấu hình mặc định, do đó chỉ có đúng 120 lượt train mới)*.",
-        "     * **Tổng số Training Runs thực tế**: 540 + 630 + 780 + 120 = **2,070 runs**.",
+        "     * **Tổng số Training Runs thực tế**: 540 + 420 + 120 = **1,080 runs**.",
         "   - **Ensemble evaluations (các lượt đánh giá tổ hợp / bỏ phiếu đa số trên test set)**: Tổng cộng 450 lượt đánh giá:",
         "     * R2 200 epochs: **270 evaluations** (3 datasets × 3 cấu hình × 30 seeds).",
         "     * R2 600 epochs: **180 evaluations** (2 datasets phân công cá nhân: `haberman` [90] và `new_thyroid` [90]; `banknote` [0]).",
@@ -499,13 +499,13 @@ def generate_all_reports() -> None:
         seeds=(0, 1, 2),
         is_final=False,
     )
-    # 2. Final Report (30 seeds, 200/600 epochs)
+    # 2. Final Report (30 seeds; R2 ensembles are 600 epochs/member from tools/run/run_ensemble.py)
     generate_reproduction_report(
         out_markdown="reports/final/reproduction_final_summary.md",
         out_json="reports/final/reproduction_final_metrics.json",
         runs_dir="outputs/runs_final",
-        ensembles_dir="outputs/ensemble",
-        ensembles_600_dir="outputs/ensemble_600ep",
+        ensembles_dir="outputs/ensemble_200ep",  # legacy 200-epoch R2 (no longer produced); section 2a is skipped when absent
+        ensembles_600_dir="outputs/ensemble",
         sensitivity_file="outputs/sensitivity_final/lambda_sweep_final.json",
         seeds=list(range(30)),
         is_final=True,
@@ -515,8 +515,8 @@ def generate_all_reports() -> None:
         out_markdown="reports/reproduction_summary.md",
         out_json="reports/reproduction_metrics.json",
         runs_dir="outputs/runs_final",
-        ensembles_dir="outputs/ensemble",
-        ensembles_600_dir="outputs/ensemble_600ep",
+        ensembles_dir="outputs/ensemble_200ep",  # legacy 200-epoch R2 (no longer produced)
+        ensembles_600_dir="outputs/ensemble",
         sensitivity_file="outputs/sensitivity_final/lambda_sweep_final.json",
         seeds=list(range(30)),
         is_final=True,

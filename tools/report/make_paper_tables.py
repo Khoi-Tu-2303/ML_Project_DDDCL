@@ -1,8 +1,9 @@
 """Vẽ ảnh Table 1 và Table 2 (bố cục như paper Dynamic DDCL) từ kết quả các lần chạy của nhóm.
 
 Mỗi ô: Worst % / Best % / Average ±σ của test_accuracy trên các seed (mặc định std mẫu, ddof=1).
-Hàng có Average cao nhất trong từng dataset được in đậm (giống paper); nếu có đồng hạng ở mức hiển thị
-thì không in đậm hàng nào (paper làm vậy với Breast Cancer).
+Mặc định không in đậm và không tô nền xám. Dùng --bold để in đậm hàng có Average cao nhất trong từng
+dataset (giống paper; nếu có đồng hạng ở mức hiển thị thì không in đậm hàng nào, như Breast Cancer của paper)
+và --stripes để tô nền xám nhạt xen kẽ.
 
   Table 1: Breast Cancer Wisconsin (Diagnostic), Cancer, Haberman's Survival, Liver Disorder,
            Pima Indians Diabetes, New-Thyroid
@@ -86,7 +87,8 @@ def compute_block(runs_dir: Path, dataset: str, ddof: int, decimals: int):
     return rows, bold
 
 
-def draw_table(table_no: int, runs_dir: Path, out_path: Path, ddof: int, decimals: int, dpi: int, font: str) -> None:
+def draw_table(table_no: int, runs_dir: Path, out_path: Path, ddof: int, decimals: int, dpi: int, font: str,
+               use_bold: bool = False, use_stripes: bool = False) -> None:
     spec = TABLES[table_no]
     row_h, pad_top, pad_bot, block_gap = 0.215, 0.12, 0.10, 0.07
     n_blocks = len(spec)
@@ -121,10 +123,12 @@ def draw_table(table_no: int, runs_dir: Path, out_path: Path, ddof: int, decimal
 
     for bi, (ds, label, sp_label) in enumerate(spec):
         rows, bold = compute_block(runs_dir, ds, ddof, decimals)
+        if not use_bold:
+            bold = None
         y0 = y
         for i, ((sid, sname), r) in enumerate(zip(STRATEGIES, rows)):
             yc = y0 + (i + 0.5) * row_h
-            if i % 2 == 0:  # nền xám nhạt ở hàng 1, 3, 5
+            if use_stripes and i % 2 == 0:  # nền xám nhạt ở hàng 1, 3, 5
                 ax.add_patch(plt.Rectangle((x_sc - 0.08, y0 + i * row_h), width - x_sc - 0.04, row_h,
                                            facecolor="#efefef", edgecolor="none", zorder=0))
             weight = "bold" if bold == i else "normal"
@@ -161,6 +165,8 @@ def main() -> None:
     ap.add_argument("--ddof", type=int, choices=(0, 1), default=1, help="std: 1=mẫu (mặc định), 0=tổng thể")
     ap.add_argument("--decimals", type=int, default=3)
     ap.add_argument("--dpi", type=int, default=200)
+    ap.add_argument("--bold", action="store_true", help="in đậm hàng có mean cao nhất (mặc định: không in đậm)")
+    ap.add_argument("--stripes", action="store_true", help="tô nền xám nhạt xen kẽ (mặc định: không tô)")
     ap.add_argument("--font", default="Times New Roman", help="font serif ưu tiên (mặc định rơi về STIX/DejaVu Serif)")
     args = ap.parse_args()
 
@@ -168,7 +174,8 @@ def main() -> None:
         sys.exit(f"[-] Không thấy thư mục runs: {args.runs_dir}")
     tag = args.tag or args.runs_dir.name
     for t in (int(x) for x in args.tables.split(",")):
-        draw_table(t, args.runs_dir, args.out_dir / f"table{t}_{tag}.png", args.ddof, args.decimals, args.dpi, args.font)
+        draw_table(t, args.runs_dir, args.out_dir / f"table{t}_{tag}.png", args.ddof, args.decimals, args.dpi, args.font,
+                   use_bold=args.bold, use_stripes=args.stripes)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,10 @@
 """Vẽ confusion matrix (kiểu "Confusion Matrix for <dataset> / <chiến lược>") theo file config.
 
-Dùng:  python tools/plot/plot_confusion_matrix.py configs/plot_confusion_matrix.yaml
-       python tools/plot/plot_confusion_matrix.py configs/plot_confusion_matrix.yaml --output-dir outputs/figures/cm_x
+Dùng:  python tools/report/plot_confusion_matrix.py --config configs/plot_confusion_matrix.yaml
+       python tools/report/plot_confusion_matrix.py --config configs/plot_confusion_matrix.yaml --output outputs/figures/cm_x.png
 Đầu vào : <runs_dir>/<dataset>_<strategy>_s<seed>/metrics.json  → "test_confusion_matrix" (hàng = nhãn thật,
           cột = nhãn dự đoán; mỗi run đánh giá test đúng một lần).
-Đầu ra  : layout "separate": một ảnh cho mỗi panel  <output_dir>/cm_<dataset>_<strategy>_<select>.png
-          layout "grid"    : một ảnh ghép tất cả panel  → config["output"]
+Đầu ra  : một ảnh ghép tất cả panel tại config["output"] (đường dẫn đầy đủ gồm cả tên file); --output ghi đè.
 
 Chọn run nào để vẽ (`select`, đặt chung hoặc ghi đè trong từng panel):
   best      run có test_accuracy cao nhất (hoà thì lấy seed nhỏ nhất) — giống cách code tác giả chọn "best run" để vẽ
@@ -137,14 +136,11 @@ def panel_title(panel: dict) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("config", type=Path)
-    ap.add_argument("--output-dir", type=Path, default=None, help="ghi đè output_dir của config (layout separate)")
-    ap.add_argument("--output", type=Path, default=None, help="ghi đè output của config (layout grid)")
+    ap.add_argument("--config", type=Path, required=True, help="file YAML/JSON, vd configs/plot_confusion_matrix.yaml")
+    ap.add_argument("--output", type=Path, default=None, help="ghi đè output của config (đầy đủ, gồm tên file)")
     args = ap.parse_args()
 
     cfg = load_config(resolve(args.config))
-    runs_dir = resolve(cfg["runs_dir"])
-    layout = cfg.get("layout", "separate")
     dpi = int(cfg.get("dpi", 150))
     panels = cfg["panels"]
 
@@ -156,41 +152,29 @@ def main() -> None:
         if not runs:
             print(f"[skip] {p['dataset']} / {p['strategy']}: không có run")
             continue
-        cm, desc, suffix = pick(runs, p.get("select", cfg.get("select", "best")))
+        cm, desc, _ = pick(runs, p.get("select", cfg.get("select", "best")))
         print(f"[ok]   {p['dataset']} / {p['strategy']}: {desc}  (n_classes={cm.shape[0]}, n_test={int(cm.sum())})")
-        prepared.append((p, cm, suffix))
+        prepared.append((p, cm))
     if not prepared:
         raise SystemExit("[-] Không có panel nào vẽ được.")
 
-    if layout == "grid":
-        ncols = int(cfg.get("ncols", 2))
-        nrows = -(-len(prepared) // ncols)
-        w, h = cfg.get("figsize", [7 * ncols, 6.5 * nrows])
-        fig, axes = plt.subplots(nrows, ncols, figsize=(w, h), squeeze=False)
-        for ax, (p, cm, _) in zip(axes.ravel(), prepared):
-            draw(ax, cm, panel_title(p), cfg, p)
-        for ax in axes.ravel()[len(prepared):]:
-            ax.axis("off")
-        fig.tight_layout()
-        out = resolve(args.output or cfg.get("output", "outputs/figures/confusion_matrices.png"))
-        out.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
-        plt.close(fig)
-        print(f"[+] {out}")
-        return
-
-    out_dir = resolve(args.output_dir or cfg.get("output_dir", "outputs/figures/confusion_matrices"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for p, cm, suffix in prepared:
-        n = cm.shape[0]
-        w, h = p.get("figsize", cfg.get("figsize_large" if n > 15 else "figsize_small", [7, 6] if n > 15 else [6, 5]))
-        fig, ax = plt.subplots(figsize=(w, h))
+    # một panel -> một ảnh đơn; nhiều panel -> ảnh ghép lưới
+    ncols = min(int(cfg.get("ncols", 2)), len(prepared))
+    nrows = -(-len(prepared) // ncols)
+    large = any(cm.shape[0] > 15 for _, cm in prepared)
+    cell_w, cell_h = cfg.get("figsize_large" if large else "figsize_small", [7.5, 6.5] if large else [6, 5])
+    w, h = cfg.get("figsize", [cell_w * ncols, cell_h * nrows])
+    fig, axes = plt.subplots(nrows, ncols, figsize=(w, h), squeeze=False)
+    for ax, (p, cm) in zip(axes.ravel(), prepared):
         draw(ax, cm, panel_title(p), cfg, p)
-        fig.tight_layout()
-        out = out_dir / f"cm_{p['dataset']}_{p['strategy']}_{suffix}.png"
-        fig.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
-        plt.close(fig)
-        print(f"[+] {out}")
+    for ax in axes.ravel()[len(prepared):]:
+        ax.axis("off")
+    fig.tight_layout()
+    out = resolve(args.output or cfg.get("output", "outputs/figures/confusion_matrices.png"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print(f"[+] {out}")
 
 
 if __name__ == "__main__":

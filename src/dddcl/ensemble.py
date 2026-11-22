@@ -9,7 +9,6 @@ and docs/07_VERIFICATION.md:
   * If priors are equal, broken by lowest integer class label index.
   * Strictly independent of test set ground truth.
 - Standard Paper Baseline Ensemble (1 NN + 1 SVM RBF).
-- Controlled 6-NN Baseline Ensemble (6 independent random inits, no curriculum).
 - Comprehensive diversity and compute cost accounting.
 """
 
@@ -23,12 +22,8 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import pandas as pd
 from sklearn.svm import SVC
-import torch
 
 from .metrics import compute_classification_metrics, save_predictions_csv
-from .models.mlp import create_mlp_model
-from .training.loop import create_curriculum_batches, train_dddcl_model
-from .curriculum.scoring import CurriculumResult
 
 
 @dataclass(frozen=True)
@@ -365,114 +360,6 @@ def evaluate_standard_paper_baseline(
         tie_ratio=float(tie_count / len(aligned_true)) if aligned_true else 0.0,
         diversity_stats={"pairwise_disagreement_rate": disagreement},
         actual_compute_cost={},
-    )
-
-
-def evaluate_controlled_6nn_ensemble(
-    processed_X_train: np.ndarray,
-    y_train: np.ndarray,
-    train_ids: list[str],
-    processed_X_test: np.ndarray,
-    y_test: np.ndarray,
-    test_ids: list[str],
-    dataset_id: str,
-    base_seed: int,
-    epochs: int = 5,
-    batch_size: int = 32,
-    lr: float = 0.001,
-) -> EnsembleResult:
-    """Evaluate Controlled 6-NN Ensemble: 6 NNs with independent seeds, no curriculum."""
-    member_preds: list[MemberPrediction] = []
-    num_classes = len(np.unique(y_train))
-    total_opt_steps = 0
-    total_exposures = 0
-
-    unique_classes, train_counts = np.unique(y_train, return_counts=True)
-    prior_map = {int(c): int(cnt) for c, cnt in zip(unique_classes, train_counts)}
-
-    # Dummy curriculum result for no_curriculum
-    curr_res = CurriculumResult(
-        strategy="no_curriculum",
-        ordered_train_ids=train_ids,
-        distances={sid: 0.0 for sid in train_ids},
-        group_ids={sid: 0 for sid in train_ids},
-        scores={sid: 0.0 for sid in train_ids},
-        resampling_report={"policy": "none"},
-        policy_hash="controlled",
-    )
-
-    batches = create_curriculum_batches(
-        X_train=processed_X_train,
-        y_train=y_train,
-        train_ids=train_ids,
-        curriculum_result=curr_res,
-        batch_size=batch_size,
-    )
-
-    for i in range(6):
-        member_seed = base_seed * 100 + i
-        torch.manual_seed(member_seed)
-        np.random.seed(member_seed)
-
-        model = create_mlp_model(
-            input_dim=processed_X_train.shape[1],
-            num_classes=num_classes,
-            hidden_dims=(64, 32),
-            dropout_rate=0.0,
-            seed=member_seed,
-        )
-        optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-
-        trained_m, history = train_dddcl_model(
-            model=model,
-            optimizer=optimizer,
-            batches=batches,
-            strategy="no_curriculum",
-            epochs=epochs,
-        )
-
-        preds = trained_m.predict(processed_X_test)
-        probs = trained_m.predict_proba(processed_X_test)
-
-        if history:
-            total_opt_steps += history[-1].get("total_optimizer_steps", 0)
-            total_exposures += history[-1].get("total_sample_exposures", 0)
-
-        member_preds.append(MemberPrediction(
-            member_id=f"controlled_nn_{i}",
-            row_ids=list(test_ids),
-            y_true=list(y_test),
-            y_pred=preds.tolist(),
-            probabilities=probs,
-        ))
-
-    target_ids, aligned_true, votes = align_member_predictions(
-        member_preds,
-        expected_ids=test_ids,
-    )
-
-    ensemble_preds, tie_count = hard_voting_with_tie_break(
-        votes_matrix=votes,
-        train_class_prior=prior_map,
-    )
-
-    metrics = compute_classification_metrics(aligned_true, ensemble_preds)
-    disagreement = compute_pairwise_disagreement(votes)
-
-    return EnsembleResult(
-        ensemble_type="controlled_6nn_ensemble",
-        dataset_id=dataset_id,
-        seed=base_seed,
-        num_members=6,
-        member_ids=[f"controlled_nn_{i}" for i in range(6)],
-        metrics=metrics,
-        tie_count=tie_count,
-        tie_ratio=float(tie_count / len(aligned_true)) if aligned_true else 0.0,
-        diversity_stats={"pairwise_disagreement_rate": disagreement},
-        actual_compute_cost={
-            "total_optimizer_steps": total_opt_steps,
-            "total_sample_exposures": total_exposures,
-        },
     )
 
 

@@ -8,14 +8,14 @@ import numpy as np
 import pytest
 
 from dddcl.data.hf import load_dataset_from_release
-from dddcl.data.splits import create_stratified_split
+from dddcl.data.splits import create_split
 from dddcl.curriculum.geometry import (
     compute_centroids,
     compute_class_distances,
     compute_geometry,
 )
 from dddcl.curriculum.partition import (
-    kde_level_partition_v1,
+    kde_level_partition,
     partition_by_class,
 )
 from dddcl.curriculum.resample import (
@@ -128,7 +128,7 @@ def test_point_scoring_oracle():
 def test_partition_coverage_and_monotonicity():
     rng = np.random.RandomState(42)
     distances = rng.exponential(scale=1.0, size=100)
-    bounds, bins, fallback = kde_level_partition_v1(distances, n_levels=6)
+    bounds, bins, fallback = kde_level_partition(distances, n_levels=6)
 
     # Monotonically increasing bounds
     assert all(bounds[i] < bounds[i + 1] for i in range(len(bounds) - 1))
@@ -140,7 +140,7 @@ def test_partition_coverage_and_monotonicity():
 
     # Constant distance fallback test
     const_dists = np.full(50, 0.5)
-    bounds_c, bins_c, fallback_c = kde_level_partition_v1(const_dists, n_levels=6)
+    bounds_c, bins_c, fallback_c = kde_level_partition(const_dists, n_levels=6)
     assert fallback_c
     assert len(bins_c) == 50
     assert np.all(bins_c == 0)
@@ -202,7 +202,7 @@ def test_lambda_update_and_cap():
 # 7. Real dataset curriculum end-to-end test
 def test_real_dataset_curriculum_strategies():
     bundle = load_dataset_from_release(Path("hf_release"), "haberman")
-    split = create_stratified_split(bundle, seed=42)
+    split = create_split(bundle, seed=42)
 
     df_train = bundle.frame.set_index(bundle.row_id_column).loc[split.train_ids]
     X_train = df_train[bundle.feature_columns].values
@@ -227,7 +227,7 @@ def test_real_dataset_curriculum_strategies():
         centroids=geom.centroids,
         class_norms=geom.class_norms,
         dataset_id=bundle.dataset_id,
-        smote_policy="none",
+        settings=None,
     )
     assert len(resample.sample_ids) == len(X_train)
 
@@ -254,37 +254,95 @@ def test_real_dataset_curriculum_strategies():
 
 
 
-# Class-block order: keep_input_order=True must not reorder the input
+# train_order="author": what it means depends on the strategy group
 @pytest.mark.parametrize("strategy", ["no_curriculum", "self_paced"])
-def test_keep_input_order_baselines(strategy):
-    sample_ids = ["a0", "a1", "a2", "b0", "b1"]
+def test_author_order_baselines_group_by_class_whatever_the_input_order(strategy):
+    # Input shuffled; file order is a0 b0 a1 b1 a2: the authors' groupby(class) gives a0 a1 a2 | b0 b1
+    sample_ids = ["b1", "a2", "a0", "b0", "a1"]
+    labels = np.array([1, 0, 0, 1, 0])
+    positions = np.array([3, 4, 0, 1, 2])
     dists = np.array([0.5, 0.1, 0.3, 0.2, 0.4])
     bins = np.array([0, 0, 1, 0, 1])
-    res = create_curriculum(strategy, sample_ids, dists, bins, seed=7, keep_input_order=True)
-    assert res.ordered_train_ids == sample_ids
-
-    default = create_curriculum(strategy, sample_ids, dists, bins, seed=7)
-    assert res.policy_hash != default.policy_hash
+    res = create_curriculum(strategy, sample_ids, dists, bins, seed=7, train_order="author",
+                            labels=labels, source_positions=positions)
+    assert res.ordered_train_ids == ["a0", "a1", "a2", "b0", "b1"]
 
 
 @pytest.mark.parametrize("strategy", ["ddcl_density", "sp_ddcl_density"])
-def test_keep_input_order_density(strategy):
-    # Input already in class-block order: class A = a*, class B = b*
+def test_author_order_density(strategy):
+    # Class A = a*, class B = b*; file positions follow the names
     sample_ids = ["a0", "a1", "a2", "a3", "b0", "b1", "b2"]
+    labels = np.array([0, 0, 0, 0, 1, 1, 1])
+    positions = np.arange(7)
     dists = np.array([0.9, 0.1, 0.5, 0.3, 0.8, 0.2, 0.4])
     bins = np.array([0, 1, 0, 0, 1, 0, 0])  # bin 0: 5 samples, bin 1: 2 samples
-    res = create_curriculum(strategy, sample_ids, dists, bins, keep_input_order=True)
-    # Bins still ordered by count (bin 0 first), input order kept inside each bin
+    res = create_curriculum(strategy, sample_ids, dists, bins, train_order="author", labels=labels, source_positions=positions)
+    # Bins ordered by count (bin 0 first); inside a bin class by class, file order within a class
     assert res.ordered_train_ids == ["a0", "a2", "a3", "b1", "b2", "a1", "b0"]
+    # ... also when the input comes in another order
+    perm = [4, 2, 6, 0, 5, 3, 1]
+    shuffled = create_curriculum(
+        strategy, [sample_ids[i] for i in perm], dists[perm], bins[perm], train_order="author",
+        labels=labels[perm], source_positions=positions[perm],
+    )
+    assert shuffled.ordered_train_ids == res.ordered_train_ids
 
     default = create_curriculum(strategy, sample_ids, dists, bins)
     # Default still sorts by distance inside bins
     assert default.ordered_train_ids == ["b1", "a3", "b2", "a2", "a0", "a1", "b0"]
 
 
-def test_keep_input_order_does_not_affect_point():
-    sample_ids = ["a0", "a1", "b0"]
-    dists = np.array([0.8, 0.1, 0.5])
-    bins = np.array([0, 0, 0])
-    res = create_curriculum("ddcl_point", sample_ids, dists, bins, keep_input_order=True)
-    assert res.ordered_train_ids == ["a1", "b0", "a0"]
+@pytest.mark.parametrize("strategy", ["ddcl_point", "sp_ddcl_point"])
+def test_author_order_point_is_a_round_robin_over_the_bins(strategy):
+    # Same layout as the authors' `pd.concat(bins, ignore_index=True)` + `sort_index()`:
+    # each bin is class-grouped (class A, then B, file order); the order takes row 0 of every bin, then row 1, ...
+    sample_ids = ["a0", "a1", "a2", "a3", "b0", "b1", "b2"]
+    labels = np.array([0, 0, 0, 0, 1, 1, 1])
+    positions = np.arange(7)
+    dists = np.array([0.9, 0.1, 0.5, 0.3, 0.8, 0.2, 0.4])
+    bins = np.array([0, 1, 0, 0, 1, 0, 0])
+    # bin 0 = a0 a2 a3 b1 b2 ; bin 1 = a1 b0
+    res = create_curriculum(strategy, sample_ids, dists, bins, train_order="author", labels=labels, source_positions=positions)
+    assert res.ordered_train_ids == ["a0", "a1", "a2", "b0", "a3", "b1", "b2"]
+    assert [res.scores[s] for s in res.ordered_train_ids] == [0, 0, 1, 1, 2, 3, 4]
+    # independent of the input order
+    perm = [4, 2, 6, 0, 5, 3, 1]
+    shuffled = create_curriculum(
+        strategy, [sample_ids[i] for i in perm], dists[perm], bins[perm], train_order="author",
+        labels=labels[perm], source_positions=positions[perm],
+    )
+    assert shuffled.ordered_train_ids == res.ordered_train_ids
+    # it is not the source-file order, and the distance plays no part
+    assert res.ordered_train_ids != sample_ids
+    # default still sorts by distance
+    assert create_curriculum(strategy, sample_ids, dists, bins).ordered_train_ids == ["a1", "b1", "a3", "b2", "a2", "b0", "a0"]
+
+
+@pytest.mark.parametrize("strategy", ["ddcl_point", "sp_ddcl_point"])
+def test_author_order_point_with_a_single_bin_is_the_class_grouped_order(strategy):
+    sample_ids = ["a0", "a1", "b0", "b1"]
+    labels = np.array([0, 0, 1, 1])
+    positions = np.array([0, 2, 1, 3])
+    bins = np.zeros(4, dtype=int)
+    res = create_curriculum(strategy, sample_ids, np.array([0.8, 0.1, 0.5, 0.3]), bins, train_order="author",
+                            labels=labels, source_positions=positions)
+    assert res.ordered_train_ids == ["a0", "a1", "b0", "b1"]
+
+
+@pytest.mark.parametrize("strategy", ["ddcl_point", "ddcl_density", "no_curriculum"])
+def test_author_order_needs_the_source_positions(strategy):
+    with pytest.raises(ValueError, match="source_positions"):
+        create_curriculum(strategy, ["a", "b"], np.array([0.1, 0.2]), np.array([0, 0]), train_order="author",
+                          labels=np.array([0, 1]))
+
+
+@pytest.mark.parametrize("strategy", ["ddcl_density", "ddcl_point", "no_curriculum"])
+def test_author_order_needs_the_labels(strategy):
+    with pytest.raises(ValueError, match="labels"):
+        create_curriculum(strategy, ["a", "b"], np.array([0.1, 0.2]), np.array([0, 0]), train_order="author",
+                          source_positions=np.array([0, 1]))
+
+
+def test_unknown_train_order_is_rejected():
+    with pytest.raises(ValueError, match="Unknown train_order"):
+        create_curriculum("no_curriculum", ["a"], np.array([0.1]), np.array([0]), train_order="class_blocks")

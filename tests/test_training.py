@@ -107,7 +107,6 @@ class TestOverfittingGate:
             group_ids={sid: 0 for sid in sample_ids},
             scores={sid: 0.1 for sid in sample_ids},
             resampling_report={"policy": "none"},
-            policy_hash="test",
         )
 
         batches = create_curriculum_batches(X, y, sample_ids, curr_res, batch_size=4)
@@ -180,7 +179,7 @@ class TestSPLBatchSelectionAndAccounting:
 
         # Execute one SPL epoch with lambda where replay doesn't trigger
         # We can set pace_policy="hard_only_second_pass" and lambda so hard is skipped
-        acct, _ = train_single_epoch_spl(
+        acct, subset, next_lambda = train_single_epoch_spl(
             model=model,
             optimizer=optimizer,
             batches=batches,
@@ -190,6 +189,8 @@ class TestSPLBatchSelectionAndAccounting:
 
         assert 0 in acct.easy_batch_ids
         assert 1 in acct.hard_batch_ids
+        assert subset is None  # the group's SPL never trains on a subset
+        assert next_lambda == pytest.approx(min(0.6, tight_lambda * 1.1))
         # If no replay, exactly 1 optimizer step and 1 sample exposure
         if not acct.replayed:
             assert acct.optimizer_steps == 1
@@ -215,7 +216,6 @@ class TestDeterminismAndResume:
                 group_ids={sid: i % 3 for i, sid in enumerate(sample_ids)},
                 scores={sid: float(i) for i, sid in enumerate(sample_ids)},
                 resampling_report={"policy": "none"},
-                policy_hash="test",
             )
             batches = create_curriculum_batches(X, y, sample_ids, curr_res, batch_size=5)
             model = create_mlp_model(input_dim=3, num_classes=2, hidden_dims=(16, 8), seed=seed)
@@ -260,7 +260,6 @@ class TestDeterminismAndResume:
             group_ids={sid: i % 2 for i, sid in enumerate(sample_ids)},
             scores={sid: float(i) for i, sid in enumerate(sample_ids)},
             resampling_report={"policy": "none"},
-            policy_hash="test",
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:

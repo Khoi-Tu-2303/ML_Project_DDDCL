@@ -1,6 +1,6 @@
 # `partition_by_class`: quá trình chia nhóm (bin) theo mật độ KDE
 
-Tài liệu giải thích hàm `partition_by_class` và hàm lõi `kde_level_partition_v1` trong [`src/dddcl/curriculum/partition.py`](../src/dddcl/curriculum/partition.py). Với mỗi bước có ba phần: **làm gì**, **vì sao chọn cách này**, **so với paper**.
+Tài liệu giải thích hàm `partition_by_class` và hàm lõi `kde_level_partition` trong [`src/dddcl/curriculum/partition.py`](../src/dddcl/curriculum/partition.py). Với mỗi bước có ba phần: **làm gì**, **vì sao chọn cách này**, **so với paper**.
 
 Paper: Chaudhry & Sharma, *Dynamic Data Distribution-based Curriculum Learning*, Information Sciences 702 (2025) (gọi tắt là Dynamic DDCL), và bài tiền nhiệm Static DDCL (2024).
 
@@ -23,7 +23,7 @@ raw_train_X, y
    ▼
 normalized_distances  (n_samples,)
    │  partition_by_class                 ◄── tài liệu này
-   │     └─ với mỗi lớp c: kde_level_partition_v1(khoảng cách của lớp c)
+   │     └─ với mỗi lớp c: kde_level_partition(khoảng cách của lớp c)
    ▼
 PartitionResult
    ├─ boundaries[c]        : [b0, b1, ..., bM]  biên bin của lớp c
@@ -93,7 +93,7 @@ nên giá trị chuẩn hóa điển hình cỡ $\hat{r} \approx 1/\sqrt{n_c}$. 
 ```python
 for c in np.unique(y):
     indices = np.where(y == c)[0]
-    bounds, local_bins, fallback = kde_level_partition_v1(normalized_distances[indices], n_levels)
+    bounds, local_bins, fallback = kde_level_partition(normalized_distances[indices], n_levels)
     boundaries[c]      = bounds
     bin_assignments[indices] = local_bins        # ghi lại đúng vị trí mẫu gốc
     n_bins_per_class[c] = len(bounds) - 1
@@ -114,7 +114,7 @@ Mỗi lớp có KDE riêng, biên bin riêng, và số bin riêng. Kết quả `
 
 ## 3. Các trường hợp suy biến (fallback)
 
-**Làm gì.** `kde_level_partition_v1` trả `used_fallback = True` với biên $[\,\hat{r}_{\min} - 10^{-5},\ \hat{r}_{\max} + 10^{-5}\,]$ (một bin duy nhất, mọi mẫu vào bin 0) khi:
+**Làm gì.** `kde_level_partition` trả `used_fallback = True` với biên $[\,\hat{r}_{\min} - 10^{-5},\ \hat{r}_{\max} + 10^{-5}\,]$ (một bin duy nhất, mọi mẫu vào bin 0) khi:
 
 | Điều kiện | Lý do kỹ thuật |
 |---|---|
@@ -246,7 +246,7 @@ peak ─ ─ ─/   \─ ─ ─         ← ngoài cùng: không cắt
 
 | | Paper | Code |
 |---|---|---|
-| Hàm chia | `getQuantile(f̂)`, **không có công thức** | `kde_level_partition_v1` do nhóm tự thiết kế |
+| Hàm chia | `getQuantile(f̂)`, **không có công thức** | `kde_level_partition` do nhóm tự thiết kế |
 | Tính chất đã biết | Figure 2a (Static DDCL §III) có các nhóm số mẫu khác hẳn nhau (Q6 có 82 mẫu, Q1 có 0 mẫu) | Bin có kích thước thay đổi theo mật độ; không bảo đảm số bin bằng số mức |
 | Tên gọi | "quantile" | Cắt mức mật độ ngang, không phải quantile theo nghĩa thống kê |
 

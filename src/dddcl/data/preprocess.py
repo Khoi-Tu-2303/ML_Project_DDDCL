@@ -23,7 +23,6 @@ class ProcessedSplit:
     Guarantees scaler was fit ONLY on train.
     """
     dataset_id: str
-    protocol_id: str
     split_seed: int
     feature_names: List[str]
     # Scaled feature matrices
@@ -42,6 +41,8 @@ class ProcessedSplit:
     X_test_raw: np.ndarray
     # Scaler artifact
     scaler: Any
+    # Position of each train row (same order as train_ids) in the source file of the dataset
+    train_file_pos: Optional[np.ndarray] = None
 
 
 def get_scaler(scaler_type: str = "standard") -> Any:
@@ -62,17 +63,13 @@ def prepare_processed_split(
     bundle: DatasetBundle,
     split: SplitBundle,
     scaler_type: str = "standard",
-    train_order: str = "split",
 ) -> ProcessedSplit:
     """
     Extract train/validation/test partitions by row ID, fit scaler STRICTLY on train,
     and transform all partitions. Returns ProcessedSplit with both raw and scaled representations.
 
-    train_order:
-      - "split": keep the train ID order stored in the split file (default).
-      - "class_blocks": sort train rows by (label, row position in the source file), so samples
-        of the same class are contiguous and keep their file order within the class.
-        Validation and test order are never changed.
+    The train rows keep the order of the split file. `train_file_pos` gives each train row's position in the
+    source file, which the curriculum scoring needs to rebuild the authors' orders.
     """
     split.validate_integrity(bundle)
 
@@ -81,14 +78,8 @@ def prepare_processed_split(
     cols = bundle.feature_columns
     y_col = bundle.label_column
 
-    if train_order == "split":
-        train_ids = list(split.train_ids)
-    elif train_order == "class_blocks":
-        file_pos = {rid: i for i, rid in enumerate(bundle.frame[bundle.row_id_column])}
-        labels = df[y_col]
-        train_ids = sorted(split.train_ids, key=lambda rid: (int(labels[rid]), file_pos[rid]))
-    else:
-        raise ValueError(f"Unknown train_order: '{train_order}'. Choose from 'split', 'class_blocks'.")
+    file_pos = {rid: i for i, rid in enumerate(bundle.frame[bundle.row_id_column])}
+    train_ids = list(split.train_ids)
 
     # Extract raw arrays
     df_train = df.loc[train_ids]
@@ -118,7 +109,6 @@ def prepare_processed_split(
 
     return ProcessedSplit(
         dataset_id=bundle.dataset_id,
-        protocol_id=split.protocol_id,
         split_seed=split.split_seed,
         feature_names=cols,
         X_train_scaled=X_train_scaled,
@@ -134,5 +124,6 @@ def prepare_processed_split(
         X_val_raw=X_val_raw,
         X_test_raw=X_test_raw,
         scaler=scaler,
+        train_file_pos=np.array([file_pos[rid] for rid in train_ids], dtype=np.int64),
     )
 

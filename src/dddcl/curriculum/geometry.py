@@ -38,7 +38,6 @@ def compute_centroids(X: np.ndarray, y: np.ndarray) -> Dict[int, np.ndarray]:
         X_c = X[mask]
         if len(X_c) == 0:
             raise ValueError(f"Class {c} has zero samples")
-        # Analytical mean centroid
         centroids[int(c)] = np.mean(X_c, axis=0)
 
     return centroids

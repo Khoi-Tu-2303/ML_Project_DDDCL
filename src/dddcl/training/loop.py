@@ -62,6 +62,7 @@ class EpochAccounting:
     val_accuracy: float = 0.0
     val_macro_f1: float = 0.0
     duration_seconds: float = 0.0
+    next_subset_size: int | None = None
 
 
 def create_curriculum_batches(
@@ -189,9 +190,16 @@ def train_single_epoch_spl(
     optimizer: optim.Optimizer,
     batches: Sequence[BatchData],
     current_lambda: float,
-    pace_policy: str = "replay_easy_then_union_v1",
-) -> tuple[EpochAccounting, float]:
-    """Execute one epoch of Self-Paced Learning according to DDDCL specifications."""
+    pace_policy: str = "replay_easy_then_union",
+    lambda_max: float = 0.6,
+    lambda_growth: float = 1.1,
+) -> tuple[EpochAccounting, list[int] | None, float]:
+    """Execute one epoch of Self-Paced Learning according to DDDCL specifications.
+
+    Returns (accounting, subset for the next epoch, lambda for the next epoch), the same triple as
+    `train_single_epoch_author_spl`. The group's SPL always sees the full data, so the subset is always None;
+    lambda grows by `lambda_growth` up to `lambda_max` every epoch.
+    """
     t0 = time.time()
     batch_map = {b.batch_id: b for b in batches}
 
@@ -246,7 +254,7 @@ def train_single_epoch_spl(
         accounting.replayed = True
         model.train()
 
-        if pace_policy == "replay_easy_then_union_v1":
+        if pace_policy == "replay_easy_then_union":
             # Replay all batches (easy + hard) sorted by original loss
             all_sorted_ids = sorted(range(len(batches)), key=lambda idx: (batch_losses[idx], idx))
             replay_batch_ids = all_sorted_ids
@@ -271,7 +279,71 @@ def train_single_epoch_spl(
     accounting.pass2_loss = float(np.mean(pass2_losses)) if pass2_losses else 0.0
     accounting.duration_seconds = time.time() - t0
 
-    return accounting, current_lambda
+    next_lambda = update_lambda(current_lambda, lambda_max=lambda_max, growth=lambda_growth)
+    return accounting, None, next_lambda
+
+
+def train_single_epoch_author_spl(
+    model: nn.Module,
+    optimizer: optim.Optimizer,
+    batches: Sequence[BatchData],
+    subset: Sequence[int] | None,
+    current_lambda: float,
+    lambda_max: float,
+    lambda_growth: float,
+) -> tuple[EpochAccounting, list[int] | None, float]:
+    """One epoch of SPL as the authors intended it (Custom_Callback in DDCL/custom_callback.py, bugs removed).
+
+    - "full" epoch (`subset is None`): train every batch once in curriculum order and record each batch's own
+      training loss. Batches with loss < lambda are Easy. If there is at least one, the NEXT epoch trains only
+      the Easy batches (sorted by loss) and lambda <- min(lambda_max, lambda * growth).
+    - "subset" epoch: train only the Easy subset (no re-scoring). When the epoch's mean loss falls below
+      lambda the full data comes back in the next epoch.
+    There is never more than one optimizer step per batch per epoch.
+
+    Returns (accounting, subset for the next epoch, lambda for the next epoch).
+    """
+    t0 = time.time()
+    batch_map = {b.batch_id: b for b in batches}
+    active = list(subset) if subset is not None else [b.batch_id for b in batches]
+
+    model.train()
+    losses: dict[int, float] = {}
+    exposures = 0
+    for bid in active:
+        b = batch_map[bid]
+        optimizer.zero_grad()
+        loss = model.compute_loss(model(b.X), b.y, reduction="mean")
+        loss.backward()
+        optimizer.step()
+        losses[bid] = float(loss.item())
+        exposures += len(b.y)
+    epoch_loss = float(np.mean(list(losses.values()))) if losses else 0.0
+
+    easy: list[int] = []
+    next_subset = list(subset) if subset is not None else None
+    next_lambda = current_lambda
+    if subset is not None:
+        if epoch_loss < current_lambda:
+            next_subset = None
+    else:
+        easy = [bid for bid in active if losses[bid] < current_lambda]
+        if easy:
+            next_subset = sorted(easy, key=lambda i: (losses[i], i))
+            next_lambda = min(lambda_max, current_lambda * lambda_growth)
+
+    accounting = EpochAccounting(
+        epoch=0,
+        optimizer_steps=len(active),
+        sample_exposures=exposures,
+        easy_batch_ids=easy,
+        hard_batch_ids=[bid for bid in active if bid not in set(easy)] if subset is None else [],
+        lambda_value=current_lambda,
+        pass1_loss=epoch_loss,
+        duration_seconds=time.time() - t0,
+        next_subset_size=len(next_subset) if next_subset is not None else None,
+    )
+    return accounting, next_subset, next_lambda
 
 
 def train_single_epoch_standard(
@@ -323,7 +395,9 @@ def train_dddcl_model(
     lambda_init: float = 0.4,
     lambda_max: float = 0.6,
     lambda_growth: float = 1.1,
-    pace_policy: str = "replay_easy_then_union_v1",
+    pace_policy: str = "replay_easy_then_union",
+    spl_algorithm: str = "default",
+    warmup_epochs: int = 0,
     run_fingerprint: str = "pilot_run",
     checkpoint_dir: str | Path | None = None,
     checkpoint_freq: int = 1,
@@ -352,7 +426,13 @@ def train_dddcl_model(
     lambda_init, lambda_max, lambda_growth : float
         SPL pace parameters.
     pace_policy : str
-        SPL pace policy.
+        Replay policy of the group's SPL (`spl_algorithm == 'default'`).
+    spl_algorithm : str
+        'default' = the group's SPL (re-score every epoch, easy pass, replay); 'author' = the authors'
+        intended SPL (easy subset epochs, see `train_single_epoch_author_spl`). Only SPL strategies are affected.
+    warmup_epochs : int
+        SPL strategies train the first `warmup_epochs` epochs as plain epochs over all batches in curriculum
+        order (no filtering, lambda untouched).
     run_fingerprint : str
         Unique experiment hash.
     checkpoint_dir : str | Path, optional
@@ -375,6 +455,7 @@ def train_dddcl_model(
     history: list[dict[str, Any]] = []
     total_opt_steps = 0
     total_exposures = 0
+    spl_subset: list[int] | None = None  # authors' SPL: Easy batch ids for the next epoch (None = full data)
 
     ckpt_path = Path(checkpoint_dir) / "checkpoint.pt" if checkpoint_dir is not None else None
 
@@ -390,18 +471,32 @@ def train_dddcl_model(
         acct = ckpt.get("accounting", {})
         total_opt_steps = acct.get("total_optimizer_steps", 0)
         total_exposures = acct.get("total_sample_exposures", 0)
+        spl_subset = acct.get("spl_subset")
 
     for epoch in range(start_epoch, epochs + 1):
-        if is_spl:
-            epoch_acct, _ = train_single_epoch_spl(
+        if is_spl and epoch <= warmup_epochs:
+            epoch_acct = train_single_epoch_standard(model=model, optimizer=optimizer, batches=batches)
+            next_lambda = current_lambda  # lambda is untouched during warm-up
+        elif is_spl and spl_algorithm == "author":
+            epoch_acct, spl_subset, next_lambda = train_single_epoch_author_spl(
+                model=model,
+                optimizer=optimizer,
+                batches=batches,
+                subset=spl_subset,
+                current_lambda=current_lambda,
+                lambda_max=lambda_max,
+                lambda_growth=lambda_growth,
+            )
+        elif is_spl:
+            epoch_acct, spl_subset, next_lambda = train_single_epoch_spl(
                 model=model,
                 optimizer=optimizer,
                 batches=batches,
                 current_lambda=current_lambda,
                 pace_policy=pace_policy,
+                lambda_max=lambda_max,
+                lambda_growth=lambda_growth,
             )
-            # Update lambda for next epoch
-            next_lambda = update_lambda(current_lambda, lambda_max=lambda_max, growth=lambda_growth)
         else:
             epoch_acct = train_single_epoch_standard(
                 model=model,
@@ -444,6 +539,8 @@ def train_dddcl_model(
             "fallback_used": epoch_acct.fallback_used,
             "duration_seconds": epoch_acct.duration_seconds,
         }
+        if is_spl and spl_algorithm == "author" and epoch > warmup_epochs:  # the authors' SPL epochs only
+            record["next_subset_size"] = epoch_acct.next_subset_size
         history.append(record)
 
         if tracker is not None:
@@ -464,6 +561,7 @@ def train_dddcl_model(
                 accounting={
                     "total_optimizer_steps": total_opt_steps,
                     "total_sample_exposures": total_exposures,
+                    "spl_subset": spl_subset,
                 },
                 history=history,
             )

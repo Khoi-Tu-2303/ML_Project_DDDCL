@@ -12,18 +12,9 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 import yaml
-
-
-def get_project_root() -> Path:
-    """Locate the root directory of the ML_Project_DDDCL repository."""
-    current = Path.cwd().resolve()
-    for parent in [current, *current.parents]:
-        if (parent / "requirements.in").exists() or (parent / "pyproject.toml").exists():
-            return parent
-    return current
 
 
 def run_doctor(output_json: Path | None = None) -> int:
@@ -276,10 +267,12 @@ def run_make_splits(
 ) -> int:
     """
     Phase B Split Generation:
-    Generates deterministic stratified 70/20/10 splits for all datasets and seeds in config.
+    Generates deterministic splits (config `split:`, default stratified 70/20/10) for all datasets and seeds in config.
+    Optional: runs draw and cache a missing split themselves.
     """
     from dddcl.data.hf import load_dataset_from_release, load_dataset_from_hf
-    from dddcl.data.splits import create_stratified_split, save_split
+    from dddcl.data.splits import create_split, resolve_split_spec, save_split, split_cache_dir
+    from dddcl.errors import ConfigError
 
     print("=" * 60)
     print("DDDCL Split Generation (Phase B Protocol)")
@@ -292,15 +285,20 @@ def run_make_splits(
     with open(config_path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    protocol_id = cfg.get("protocol_id", "paper_interpretation_clean_v1")
     datasets = cfg.get("datasets", ["haberman", "new_thyroid", "banknote"])
     seeds = cfg.get("seeds", [0, 1, 2])
     rel_dir = release_dir or Path("hf_release")
+    try:
+        spec = resolve_split_spec(cfg.get("split"))
+    except ConfigError as exc:
+        print(f"[-] {exc}")
+        return 1
+    target_dir = split_cache_dir(out_dir, spec)
 
-    print(f"[*] Protocol: {protocol_id}")
     print(f"[*] Datasets: {datasets}")
     print(f"[*] Seeds: {seeds}")
-    print(f"[*] Target directory: {out_dir}\n")
+    print(f"[*] Split: {spec.tag}")
+    print(f"[*] Target directory: {target_dir}\n")
 
     total_splits = 0
     for ds_id in datasets:
@@ -308,8 +306,10 @@ def run_make_splits(
             bundle = load_dataset_from_release(rel_dir, ds_id)
             print(f"[*] Processing {ds_id} (N={len(bundle.frame)}, C={bundle.n_classes}):")
             for seed in seeds:
-                split = create_stratified_split(bundle, seed=seed, protocol_id=protocol_id)
-                saved_path = save_split(split, out_dir=out_dir)
+                split = create_split(
+                    bundle, seed, spec.train, spec.validation, spec.test, stratify=spec.stratify
+                )
+                saved_path = save_split(split, out_dir=target_dir)
                 n_train = len(split.train_ids)
                 n_val = len(split.validation_ids)
                 n_test = len(split.test_ids)
@@ -328,15 +328,22 @@ def run_make_splits(
 
 def run_experiments_cli(config_path: Path, dry_run: bool = False, resume: bool = False) -> int:
     """Execute experiment runner via CLI."""
-    from .runner import dry_run_matrix, run_experiment_matrix
+    from .runner import ConfigError, dry_run_matrix, run_experiment_matrix
 
+    try:
+        return _run_experiments(config_path, dry_run, resume, dry_run_matrix, run_experiment_matrix)
+    except ConfigError as exc:
+        print(f"[-] {exc}", file=sys.stderr)
+        return 2
+
+
+def _run_experiments(config_path: Path, dry_run: bool, resume: bool, dry_run_matrix, run_experiment_matrix) -> int:
     if dry_run:
         plan = dry_run_matrix(config_path)
         print("=" * 60)
         print("DDDCL Experiment Matrix Inspection (--dry-run)")
         print("=" * 60)
         print(f"[*] Config file : {plan['config_file']}")
-        print(f"[*] Protocol    : {plan['protocol_id']}")
         print(f"[*] Datasets    : {plan['datasets']} ({len(plan['datasets'])} total)")
         print(f"[*] Strategies  : {plan['strategies']} ({len(plan['strategies'])} total)")
         print(f"[*] Seeds       : {plan['seeds']} ({len(plan['seeds'])} total)")

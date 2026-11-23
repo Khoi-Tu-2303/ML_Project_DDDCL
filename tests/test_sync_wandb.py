@@ -1,11 +1,11 @@
-"""Tests for the pure helpers of tools/sync_wandb.py (no network, no wandb import)."""
+"""Tests for the pure helpers of tools/wandb/sync_wandb.py (no network, no wandb import)."""
 
 from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "sync_wandb.py"
+_SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "wandb" / "sync_wandb.py"
 _spec = importlib.util.spec_from_file_location("sync_wandb", _SCRIPT)
 sync_wandb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sync_wandb)

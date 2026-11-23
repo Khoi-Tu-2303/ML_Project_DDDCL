@@ -2,7 +2,7 @@
 
 Tài liệu tóm tắt kết luận của [21_ENSEMBLE_GAP.md](21_ENSEMBLE_GAP.md) (báo cáo đầy đủ, có lý thuyết và 8 thí nghiệm). Đọc tài liệu này trước; tra 21 khi cần chi tiết.
 
-Ngày lập: 2026-11-20. Số liệu: [`outputs/ensemble_gap/`](../outputs/ensemble_gap/). Script: [`tools/ensemble_gap/`](../tools/ensemble_gap/).
+Ngày lập: 2026-11-20. Số liệu: [`outputs/ensemble_gap/`](../outputs/ensemble_gap/). Script chạy: [`tools/experiment/`](../tools/experiment/); tổng hợp: [`tools/analysis/`](../tools/analysis/).
 
 ---
 
@@ -114,8 +114,8 @@ Bất đồng giữa thành viên ở A: khởi tạo độc lập 0,019 → 0,0
 
 ```bash
 # từ thư mục ML/ (E1 đến E5, E6) và ML/ML_Project_DDDCL (E7, E8)
-bash ML_Project_DDDCL/tools/ensemble_gap/run_e2_all.sh   # E2: code tác giả, ~1 giờ (.venv-author-tf)
-bash tools/ensemble_gap/run_e7_all.sh                    # E7: pipeline nhóm trên file tác giả, ~25 phút
-bash tools/ensemble_gap/run_e8_all.sh                    # E8: khởi tạo và split độc lập, ~40 phút
+bash tools/experiment/run_author_code_ensemble_all.sh   # E2: code tác giả, ~1 giờ (.venv-author-tf)
+bash tools/experiment/run_group_pipeline_on_author_files_all.sh                    # E7: pipeline nhóm trên file tác giả, ~25 phút
+bash tools/experiment/run_ensemble_member_independence_all.sh                    # E8: khởi tạo và split độc lập, ~40 phút
 ```
 Chi tiết từng thí nghiệm và danh mục file kết quả: [21_ENSEMBLE_GAP.md](21_ENSEMBLE_GAP.md), [outputs/ensemble_gap/README.md](../outputs/ensemble_gap/README.md).

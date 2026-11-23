@@ -57,7 +57,7 @@ Loss train epoch cuối, trung bình 30 lần chạy bằng code tác giả (đ�
 
 ## 3. Thí nghiệm E9: đổi riêng thứ tự và việc bỏ đuôi trên code tác giả
 
-**Thiết kế.** Dùng nhánh No Curriculum của code tác giả (TF 2.17 / Keras 3.4.1), sao lại từng dòng `experiments_neural_network` (như E5, [`author_ablation.py`](../tools/gap_analysis/author_ablation.py)). Mỗi lần chạy dùng cùng seed, cùng cách chia train/val/test, cùng khởi tạo mô hình, cùng thống kê chuẩn hoá, rồi chạy 4 nhánh chỉ khác pipeline nạp dữ liệu. Kiến trúc và siêu tham số là của tác giả theo từng tập, 200 epoch.
+**Thiết kế.** Dùng nhánh No Curriculum của code tác giả (TF 2.17 / Keras 3.4.1), sao lại từng dòng `experiments_neural_network` (như E5, [`author_ablation.py`](../tools/experiment/author_ablation.py)). Mỗi lần chạy dùng cùng seed, cùng cách chia train/val/test, cùng khởi tạo mô hình, cùng thống kê chuẩn hoá, rồi chạy 4 nhánh chỉ khác pipeline nạp dữ liệu. Kiến trúc và siêu tham số là của tác giả theo từng tập, 200 epoch.
 
 | Nhánh | Thứ tự | Đuôi `n_train mod 32` | Vai trò |
 |---|---|---|---|
@@ -69,7 +69,7 @@ Loss train epoch cuối, trung bình 30 lần chạy bằng code tác giả (đ�
 - **Phạm vi:** 7 tập (Haberman, Pima, Liver, Cancer, New-Thyroid, Clean1, Banknote) × 30 seed × 4 nhánh = 840 lần huấn luyện. Chỉ chạy NoCL, không SMOTE.
 - **Ghi lại:** accuracy test, recall từng lớp, loss train cuối, độ thuần lớp trung bình của các batch trong một epoch.
 - **Thống kê:** hiệu theo seed so với `verbatim`; Wilcoxon ghép cặp; khoảng tin cậy bootstrap 95% (5000 lần) cho hiệu accuracy; tổng hợp qua tập bằng Wilcoxon trên 7 hiệu trung bình.
-- **Mã và kết quả:** [`tools/gap_analysis/order_ablation.py`](../tools/gap_analysis/order_ablation.py), [`analyze_order_ablation.py`](../tools/gap_analysis/analyze_order_ablation.py); bảng đầy đủ [`outputs/gap_analysis/order_ablation_summary.txt`](../outputs/gap_analysis/order_ablation_summary.txt); từng lần chạy ở `outputs/gap_analysis/order_final/<tập>/run_XX.json`.
+- **Mã và kết quả:** [`tools/experiment/order_ablation.py`](../tools/experiment/order_ablation.py), [`analyze_order_ablation.py`](../tools/analysis/analyze_order_ablation.py); bảng đầy đủ [`outputs/gap_analysis/order_ablation_summary.txt`](../outputs/gap_analysis/order_ablation_summary.txt); từng lần chạy ở `outputs/gap_analysis/order_final/<tập>/run_XX.json`.
 
 ### 3.1 Độ thuần lớp của batch (đo trong chính E9)
 
@@ -173,10 +173,10 @@ Hai bộ chạy 30 seed ghép cặp theo seed, đều NoCL, kiến trúc (64, 32
 ## 7. Tái lập
 
 ```
-# E9, mỗi tập một tiến trình (môi trường ../.venv-author-tf), ~35–45 s mỗi seed khi chạy 7 tập song song
-../.venv-author-tf/Scripts/python.exe tools/gap_analysis/order_ablation.py outputs/gap_analysis/order_ablation_runs "Haberman" 30
+# E9, mỗi tập một tiến trình (môi trường .venv-author-tf), ~35–45 s mỗi seed khi chạy 7 tập song song
+.venv-author-tf/Scripts/python.exe tools/experiment/order_ablation.py outputs/gap_analysis/order_ablation_runs "Haberman" 30
 #   (lặp cho: Pima Indians Diabetes, Liver Disorder, Cancer, New-Thyroid, Clean1, Banknote)
-python tools/gap_analysis/analyze_order_ablation.py outputs/gap_analysis/order_final
+python tools/analysis/analyze_order_ablation.py outputs/gap_analysis/order_final
 ```
 
 Ghi chú về thư mục: lần chạy E9 đầu tiên ghi vào `outputs/gap_analysis/order_ablation_runs/_work/order_<tập>/outputs/gap_analysis/order_ablation_runs/<tập>/` do đường dẫn tương đối bị lệch sau `chdir` (đã sửa trong script bằng `resolve()`); các file kết quả được sao gọn sang `order_final/`. Loss ở §2 tính bằng:

@@ -23,24 +23,17 @@ import pandas as pd
 class DatasetBundle:
     """
     Immutable container for a verified dataset.
-    Excludes row IDs, labels, and metadata from the feature space X.
+    The features are `frame[feature_columns]`; the row ID and the label are never part of them.
     """
     dataset_id: str
     frame: pd.DataFrame
     feature_columns: List[str]
     label_column: str
     row_id_column: str
-    metadata_columns: List[str]
-    label_mapping: Dict[str, int]
     label_meanings: Dict[str, str]
     data_revision: str
     manifest_hash: str
     n_classes: int
-
-    @property
-    def X(self) -> pd.DataFrame:
-        """Return the feature matrix only, preserving exact column order."""
-        return self.frame[self.feature_columns].copy()
 
     @property
     def y(self) -> pd.Series:
@@ -178,13 +171,38 @@ def load_dataset_from_release(
         feature_columns=list(entry["feature_columns"]),
         label_column=entry["label_column"],
         row_id_column=entry["row_id_column"],
-        metadata_columns=[],
-        label_mapping=entry.get("label_mapping", {}),
         label_meanings=entry.get("label_meanings", {}),
         data_revision=entry.get("sha256", "")[:12],
         manifest_hash=manifest_hash,
         n_classes=n_classes,
     )
+
+
+def list_dataset_ids(release_dir: Path | None, data_config: Path | None) -> list[str] | None:
+    """Return the dataset ids available to the pipeline, or None if they cannot be determined.
+
+    Uses the local release manifest if present; otherwise the pinned HF manifest (downloaded and
+    checksum-verified, then served from the HF cache). Only the manifest is read, no dataset CSV.
+    """
+    if release_dir is not None and (Path(release_dir) / "manifest.json").is_file():
+        manifest = json.loads((Path(release_dir) / "manifest.json").read_text(encoding="utf-8"))
+        return list(manifest["datasets"])
+    if data_config is not None and Path(data_config).is_file():
+        from huggingface_hub import hf_hub_download
+
+        config = checked_config(Path(data_config))
+        path = Path(hf_hub_download(
+            repo_id=config["repo_id"],
+            repo_type="dataset",
+            revision=config["revision"],
+            cache_dir=config.get("cache_dir", ".cache/huggingface"),
+            filename=config.get("manifest_filename", "manifest.json"),
+        ))
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != config["manifest_sha256"]:
+            raise ValueError("Manifest checksum mismatch while listing datasets")
+        return list(json.loads(raw.decode("utf-8"))["datasets"])
+    return None
 
 
 def load_dataset_from_hf(config_path: Path, dataset_id: str) -> DatasetBundle:
@@ -238,8 +256,6 @@ def load_dataset_from_hf(config_path: Path, dataset_id: str) -> DatasetBundle:
         feature_columns=list(entry["feature_columns"]),
         label_column=entry["label_column"],
         row_id_column=entry["row_id_column"],
-        metadata_columns=[],
-        label_mapping=entry.get("label_mapping", {}),
         label_meanings=entry.get("label_meanings", {}),
         data_revision=config["revision"],
         manifest_hash=actual_manifest_sha,

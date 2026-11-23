@@ -172,7 +172,7 @@ policy_hash = compute_policy_hash(strategy, {"seed": seed, "n_samples": n_sample
 **Quan sát đã kiểm chứng bằng cách chạy.**
 - Cùng dữ liệu, `ddcl_density` với `seed=42` và `seed=1` cho hai hash khác nhau (`00906d9c…` và `a94d53a4…`), dù thứ tự ra giống hệt: nhánh density không dùng `seed`. Hash đổi mà thứ tự không đổi.
 - Hash **không** gồm `n_levels`, `smote_policy`, hay nội dung dữ liệu. Hai cấu hình khác nhau ở các tham số đó vẫn cùng hash nếu cùng `strategy`, `seed`, `n_samples`.
-- Hash **không được dùng** để kiểm tra hay so sánh ở bất kỳ đâu trong `src/`. Nó chỉ được tính và lưu vào kết quả; ở `ensemble.py:401` nó bị gán thẳng là chuỗi `"controlled"`. Việc nhận diện lần chạy nằm ở config fingerprint trong `status.json` (xem [CLAUDE.md](CLAUDE.md)), không phải ở đây.
+- Hash **không được dùng** để kiểm tra hay so sánh ở bất kỳ đâu trong `src/`. Nó chỉ được tính và lưu vào kết quả; ở `ensemble/voting.py:401` nó bị gán thẳng là chuỗi `"controlled"`. Việc nhận diện lần chạy nằm ở config fingerprint trong `status.json` (xem [CLAUDE.md](CLAUDE.md)), không phải ở đây.
 
 **Vì sao nhóm thêm.** Ý định hợp lý là có một dấu vân tay chính sách để đối chiếu giữa các lần chạy. Nhưng hiện chưa đủ thông tin để làm việc đó và cũng chưa ai đối chiếu.
 

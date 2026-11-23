@@ -6,7 +6,7 @@ Standard Ensemble, DDCL Ensemble. Cột Worst % / Best % / Average ±σ là test
 Mặc định: không in đậm và không tô nền xám. Dùng --bold để in đậm hàng có Average cao nhất (duy nhất)
 trong từng dataset (giống paper) và --stripes để tô nền xám nhạt xen kẽ.
 
-Dữ liệu đọc từ <runs_dir> do tools/run/run_ensemble.py ghi (xem tools/make_table3.py).
+Dữ liệu đọc từ <runs_dir> do tools/run/run_ensemble.py ghi (xem tools/report/make_table3.py).
 
 Cách chạy (từ thư mục gốc dự án):
     python tools/report/make_paper_table3.py
@@ -26,7 +26,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_table3 import SINGLE_LABELS, build_rows  # noqa: E402
 from dddcl.runner import load_yaml_or_json_config  # noqa: E402
 

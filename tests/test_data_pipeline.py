@@ -17,7 +17,7 @@ from dddcl.data.hf import (
 )
 from dddcl.data.splits import (
     SplitBundle,
-    create_stratified_split,
+    create_split,
     save_split,
     load_split,
     compute_dataset_fingerprint,
@@ -119,7 +119,7 @@ def test_integrity_rejections():
 # 3. Stratified Split Contract tests
 def test_stratified_split_contract(haberman_bundle, thyroid_bundle, banknote_bundle):
     for bundle in [haberman_bundle, thyroid_bundle, banknote_bundle]:
-        split = create_stratified_split(bundle, seed=42)
+        split = create_split(bundle, seed=42)
         total_rows = len(bundle.frame)
 
         # Disjointness
@@ -146,13 +146,13 @@ def test_stratified_split_contract(haberman_bundle, thyroid_bundle, banknote_bun
 
 
 def test_split_determinism_and_pairing(haberman_bundle):
-    split_a = create_stratified_split(haberman_bundle, seed=10)
-    split_b = create_stratified_split(haberman_bundle, seed=10)
+    split_a = create_split(haberman_bundle, seed=10)
+    split_b = create_split(haberman_bundle, seed=10)
     assert split_a.train_ids == split_b.train_ids
     assert split_a.validation_ids == split_b.validation_ids
     assert split_a.test_ids == split_b.test_ids
 
-    split_c = create_stratified_split(haberman_bundle, seed=20)
+    split_c = create_split(haberman_bundle, seed=20)
     assert split_a.test_ids != split_c.test_ids, "Different seeds should produce different splits"
 
 
@@ -162,7 +162,7 @@ def test_train_only_scaler_anti_leakage(haberman_bundle):
     Sentinel test: Changing test set feature values or labels must NOT change
     the fitted scaler parameters (mean_, scale_) or train scaled features.
     """
-    split = create_stratified_split(haberman_bundle, seed=42)
+    split = create_split(haberman_bundle, seed=42)
     processed_orig = prepare_processed_split(haberman_bundle, split, scaler_type="standard")
 
     # Clone bundle frame and corrupt the test set with massive outliers
@@ -177,8 +177,6 @@ def test_train_only_scaler_anti_leakage(haberman_bundle):
         feature_columns=haberman_bundle.feature_columns,
         label_column=haberman_bundle.label_column,
         row_id_column=haberman_bundle.row_id_column,
-        metadata_columns=haberman_bundle.metadata_columns,
-        label_mapping=haberman_bundle.label_mapping,
         label_meanings=haberman_bundle.label_meanings,
         data_revision=haberman_bundle.data_revision,
         manifest_hash=haberman_bundle.manifest_hash,
@@ -198,11 +196,10 @@ def test_train_only_scaler_anti_leakage(haberman_bundle):
 
 # 5. Split serialization and deserialization
 def test_split_serialization_roundtrip(tmp_path, haberman_bundle):
-    split = create_stratified_split(haberman_bundle, seed=99)
+    split = create_split(haberman_bundle, seed=99)
     saved_path = save_split(split, out_dir=tmp_path)
     loaded_split = load_split(saved_path, bundle=haberman_bundle)
 
-    assert loaded_split.protocol_id == split.protocol_id
     assert loaded_split.dataset_id == split.dataset_id
     assert loaded_split.split_seed == split.split_seed
     assert loaded_split.train_ids == split.train_ids
@@ -212,36 +209,64 @@ def test_split_serialization_roundtrip(tmp_path, haberman_bundle):
 
 
 
-# Class-block train order
-def test_class_blocks_train_order(haberman_bundle):
-    split = create_stratified_split(haberman_bundle, seed=0)
-    base = prepare_processed_split(haberman_bundle, split, train_order="split")
-    blocks = prepare_processed_split(haberman_bundle, split, train_order="class_blocks")
+# 6. Config-driven split: ratios, stratify flag and the split cache
+def test_resolve_split_spec_defaults_and_validation():
+    from dddcl.errors import ConfigError
+    from dddcl.data.splits import DEFAULT_SPLIT_SPEC, resolve_split_spec
 
-    # Labels are contiguous by class (non-decreasing)
-    assert np.all(np.diff(blocks.y_train) >= 0)
+    assert resolve_split_spec(None) == DEFAULT_SPLIT_SPEC == resolve_split_spec({})
+    assert resolve_split_spec({"train": 0.7, "validation": 0.2, "test": 0.1, "stratify": True}).is_default
+    spec = resolve_split_spec({"train": 0.8, "validation": 0.1, "test": 0.1, "stratify": False})
+    assert spec.tag == "80-10-10_random" and not spec.is_default
+    for bad in (
+        {"train": 0.8, "validation": 0.2, "test": 0.1},   # sums to 1.1
+        {"train": 1.0, "validation": 0.0, "test": 0.0},   # ratio outside (0, 1)
+        {"stratify": "false"},                            # not a bool
+        {"stratif": False},                               # typo
+        [0.7, 0.2, 0.1],                                  # not a mapping
+    ):
+        with pytest.raises(ConfigError):
+            resolve_split_spec(bad)
 
-    # Within each class, rows keep their order in the source file
+
+def test_stratify_flag_changes_the_draw(haberman_bundle):
+    strat = create_split(haberman_bundle, seed=7, stratify=True)
+    plain = create_split(haberman_bundle, seed=7, stratify=False)
+    plain.validate_integrity(haberman_bundle)
+    assert len(plain.train_ids) == len(strat.train_ids)  # same sizes ...
+    assert plain.test_ids != strat.test_ids               # ... different rows
+    assert set(plain.all_ids) == set(haberman_bundle.row_ids)
+
+
+def test_get_or_create_split_draws_once_then_reads_the_cache(tmp_path, haberman_bundle):
+    from dddcl.data.splits import DEFAULT_SPLIT_SPEC, SplitSpec, get_or_create_split, split_cache_dir
+
+    spec = SplitSpec(train=0.8, validation=0.1, test=0.1, stratify=False)
+    cached = split_cache_dir(tmp_path, spec) / "haberman" / "seed_3.json"
+    assert cached.parent.parent.name == "80-10-10_random" and not cached.exists()
+
+    first = get_or_create_split(haberman_bundle, 3, spec, tmp_path)
+    assert cached.is_file()
+    assert abs(len(first.test_ids) / 306 - 0.1) < 0.01 and abs(len(first.train_ids) / 306 - 0.8) < 0.01
+
+    cached.write_text(cached.read_text(encoding="utf-8"), encoding="utf-8")
+    mtime = cached.stat().st_mtime_ns
+    second = get_or_create_split(haberman_bundle, 3, spec, tmp_path)
+    assert cached.stat().st_mtime_ns == mtime and second.train_ids == first.train_ids  # read back, not redrawn
+
+    # the default spec keeps the historical layout: <splits_dir>/<dataset>/seed_<n>.json
+    get_or_create_split(haberman_bundle, 3, DEFAULT_SPLIT_SPEC, tmp_path)
+    assert (tmp_path / "haberman" / "seed_3.json").is_file()
+
+
+# Train order and file positions
+def test_train_rows_keep_the_split_order_and_know_their_file_position(haberman_bundle):
+    split = create_split(haberman_bundle, seed=0)
+    proc = prepare_processed_split(haberman_bundle, split)
+
+    # The train rows stay in the order of the split file (the curriculum scoring does the reordering)
+    assert proc.train_ids == list(split.train_ids)
+
+    # train_file_pos: position of each train row in the source file, aligned with train_ids
     file_pos = {rid: i for i, rid in enumerate(haberman_bundle.row_ids)}
-    for c in np.unique(blocks.y_train):
-        pos = [file_pos[rid] for rid, y in zip(blocks.train_ids, blocks.y_train) if y == c]
-        assert pos == sorted(pos)
-
-    # Same train set, arrays aligned with IDs
-    assert set(blocks.train_ids) == set(split.train_ids)
-    idx = {rid: i for i, rid in enumerate(base.train_ids)}
-    order = [idx[rid] for rid in blocks.train_ids]
-    np.testing.assert_array_equal(blocks.X_train_raw, base.X_train_raw[order])
-    np.testing.assert_array_equal(blocks.y_train, base.y_train[order])
-
-    # Validation/test untouched, scaler equivalent
-    assert blocks.val_ids == base.val_ids and blocks.test_ids == base.test_ids
-    np.testing.assert_allclose(blocks.X_test_scaled, base.X_test_scaled, rtol=1e-5, atol=1e-6)
-    np.testing.assert_allclose(blocks.scaler.mean_, base.scaler.mean_, rtol=1e-6)
-    np.testing.assert_allclose(blocks.scaler.scale_, base.scaler.scale_, rtol=1e-6)
-
-
-def test_unknown_train_order_rejected(haberman_bundle):
-    split = create_stratified_split(haberman_bundle, seed=0)
-    with pytest.raises(ValueError):
-        prepare_processed_split(haberman_bundle, split, train_order="shuffled")
+    assert proc.train_file_pos.tolist() == [file_pos[rid] for rid in proc.train_ids]

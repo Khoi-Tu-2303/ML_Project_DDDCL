@@ -81,7 +81,7 @@ Ví dụ thật từ notebook 03 (Haberman, 213 mẫu train, `batch_size=32`): 7
 | 2b | `pace.py:74-80` | Nếu tập dễ rỗng, lấy **một** batch có loss nhỏ nhất làm dễ (fallback) |
 | 3 | 217–229 | **Lượt 1**: huấn luyện từng batch dễ theo loss tăng dần, mỗi batch một bước optimizer |
 | 4 | 235–245 | Đánh giá lại loss trung bình của các batch dễ; nếu `< λ` thì replay |
-| 5 | 249–252 | **Lượt 2** (chính sách mặc định `replay_easy_then_union_v1`): huấn luyện **mọi** batch (dễ và khó), sắp theo loss đã tính ở bước 1 |
+| 5 | 249–252 | **Lượt 2** (chính sách mặc định `replay_easy_then_union`): huấn luyện **mọi** batch (dễ và khó), sắp theo loss đã tính ở bước 1 |
 
 Chính sách `hard_only_second_pass` chỉ huấn luyện batch khó ở lượt 2 (ablation). Giá trị `pace_policy` không hợp lệ làm `replay_batch_ids = []`, tức **im lặng bỏ qua lượt 2** (dòng 256–257).
 
@@ -106,7 +106,7 @@ Chính sách `hard_only_second_pass` chỉ huấn luyện batch khó ở lượt
 
 **Về thứ tự trong lượt 2.** Pseudocode viết `D ∪ sort(ℋ)`, tức tập dễ đã sắp rồi đến tập khó đã sắp. Code sắp **chung** mọi batch theo loss ở dòng 251. Vì mọi batch dễ có `L_b < λ ≤ L_b` của batch khó, sắp chung cho cùng thứ tự "toàn bộ dễ trước, rồi toàn bộ khó". Hai cách tương đương.
 
-**Chỗ mô tả bằng lời khác pseudocode.** Mục 4.1.2 (trang 6) viết: dữ liệu đã lọc "được dùng để huấn luyện mô hình **trong các epoch tiếp theo cho tới khi** loss tổng thể của mô hình trở nên dễ (nhỏ hơn ngưỡng). Khi đó phần dữ liệu khó được đưa trở lại". Câu này có thể hiểu là huấn luyện **nhiều epoch chỉ trên tập dễ**, trong khi pseudocode và code làm trong **một** epoch (dễ, kiểm tra, rồi dễ ∪ khó). Nhóm chọn theo pseudocode (D07, `replay_easy_then_union_v1`). Cả hai cách đọc đều có cơ sở; chỉ mã tác giả mới phân định.
+**Chỗ mô tả bằng lời khác pseudocode.** Mục 4.1.2 (trang 6) viết: dữ liệu đã lọc "được dùng để huấn luyện mô hình **trong các epoch tiếp theo cho tới khi** loss tổng thể của mô hình trở nên dễ (nhỏ hơn ngưỡng). Khi đó phần dữ liệu khó được đưa trở lại". Câu này có thể hiểu là huấn luyện **nhiều epoch chỉ trên tập dễ**, trong khi pseudocode và code làm trong **một** epoch (dễ, kiểm tra, rồi dễ ∪ khó). Nhóm chọn theo pseudocode (D07, `replay_easy_then_union`). Cả hai cách đọc đều có cơ sở; chỉ mã tác giả mới phân định.
 
 ### 3.4 Hành vi đã quan sát
 

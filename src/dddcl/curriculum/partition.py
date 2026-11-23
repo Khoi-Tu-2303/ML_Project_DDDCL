@@ -1,6 +1,10 @@
 """
-KDE-based Quantile and Density Partitioning.
-Implements Decision D05 & Assumption A04 (kde_level_partition_v1).
+KDE-based partitioning of normalized centroid distances into bins.
+
+For each class, a 1D Gaussian KDE is fitted to the normalized distances and cut at evenly spaced
+density levels (k/n_levels of the peak density). The x positions where the density curve crosses
+those levels become the bin boundaries, and each sample is assigned to the bin its distance falls in.
+Classes with too few samples, identical distances or a failed KDE fall back to a single bin.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ class PartitionResult:
     fallback_classes: List[int]
 
 
-def kde_level_partition_v1(
+def kde_level_partition(
     distances: np.ndarray,
     n_levels: int = 6,
     grid_points: int = 1000,
@@ -115,6 +119,7 @@ def partition_by_class(
     normalized_distances: np.ndarray,
     y: np.ndarray,
     n_levels: int = 6,
+    grid_points: int = 1000,
 ) -> PartitionResult:
     """
     Execute KDE level partition separately for each class, returning unified bin assignments.
@@ -131,7 +136,7 @@ def partition_by_class(
         indices = np.where(mask)[0]
         class_dists = normalized_distances[indices]
 
-        bounds, local_bins, fallback = kde_level_partition_v1(class_dists, n_levels=n_levels)
+        bounds, local_bins, fallback = kde_level_partition(class_dists, n_levels=n_levels, grid_points=grid_points)
         boundaries[int(c)] = bounds
         bin_assignments[indices] = local_bins
         n_bins_per_class[int(c)] = len(bounds) - 1

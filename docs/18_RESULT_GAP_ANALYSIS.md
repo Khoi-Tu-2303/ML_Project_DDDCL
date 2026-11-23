@@ -34,20 +34,20 @@ Hai ý quan trọng nhất:
 |---|---|---|
 | Paper | `dynamic-ddcl.pdf` Table 1 (trang 8), Table 2 (trang 9) | σ trong paper là độ lệch chuẩn tổng thể (`ddof=0`, `curriculum_lib.py:204`) |
 | Nhóm | `outputs/single_model/` (= [`outputs/r1_summary.csv`](../outputs/r1_summary.csv)), 30 seed × 10 tập × 6 chiến lược | Stratified 70/20/10, MLP (64, 32) |
-| Code tác giả chạy lại | `outputs/author_rerun/` (`tools/run_author_code.py`), 30 lần × 8 tập × 6 chiến lược | Nguyên văn code ECOLS, TF 2.17 / Keras 3.4.1 |
+| Code tác giả chạy lại | `outputs/author_rerun/` (`tools/experiment/run_author_code.py`), 30 lần × 8 tập × 6 chiến lược | Nguyên văn code ECOLS, TF 2.17 / Keras 3.4.1 |
 
 **Thí nghiệm bổ sung trong tài liệu này** (đều ghi ra ngoài các thư mục kết quả chính thức):
 
 | Mã | Câu hỏi | Script | Kết quả thô |
 |---|---|---|---|
-| E1 | Callback SPL của tác giả có đổi dữ liệu `model.fit` thấy không? | [`tools/gap_analysis/tf_checks.py`](../tools/gap_analysis/tf_checks.py) | log trong mục §3.6 |
+| E1 | Callback SPL của tác giả có đổi dữ liệu `model.fit` thấy không? | [`tools/experiment/tf_checks.py`](../tools/experiment/tf_checks.py) | log trong mục §3.6 |
 | E2 | Keras 3 ghép input dạng list với tên cột thế nào? | như trên | §3.8 |
-| E5 | SMOTE bật/tắt, mọi thứ khác giữ nguyên, trên code tác giả | [`tools/gap_analysis/author_ablation.py`](../tools/gap_analysis/author_ablation.py) | [`outputs/gap_analysis/author_ablation_runs.csv`](../outputs/gap_analysis/author_ablation_runs.csv) |
+| E5 | SMOTE bật/tắt, mọi thứ khác giữ nguyên, trên code tác giả | [`tools/experiment/author_ablation.py`](../tools/experiment/author_ablation.py) | [`outputs/gap_analysis/author_ablation_runs.csv`](../outputs/gap_analysis/author_ablation_runs.csv) |
 | E6 | No Curriculum của tác giả: lớp nào bị bỏ ở đuôi mỗi epoch? | như trên | như trên |
-| E7 | ISOLET: tách tác động kiến trúc và phiên bản dữ liệu | [`tools/gap_analysis/group_ablation.py`](../tools/gap_analysis/group_ablation.py) | [`outputs/gap_analysis/group_ablation_runs/`](../outputs/gap_analysis/group_ablation_runs/) |
+| E7 | ISOLET: tách tác động kiến trúc và phiên bản dữ liệu | [`tools/experiment/group_ablation.py`](../tools/experiment/group_ablation.py) | [`outputs/gap_analysis/group_ablation_runs/`](../outputs/gap_analysis/group_ablation_runs/) |
 | E8 | Optical: SPL của nhóm thấp hơn vì curriculum hay vì thêm bước tối ưu? | như trên | như trên |
-| — | Độ thuần lớp trong batch của các thứ tự dữ liệu tác giả | [`tools/gap_analysis/batch_purity.py`](../tools/gap_analysis/batch_purity.py) | §3.5 |
-| — | Kiểm định, hạng, thống kê tổng hợp | [`stats.py`](../tools/gap_analysis/stats.py), [`analyze_ablations.py`](../tools/gap_analysis/analyze_ablations.py) | [`welch.csv`](../outputs/gap_analysis/welch.csv), [`three_way.csv`](../outputs/gap_analysis/three_way.csv) |
+| — | Độ thuần lớp trong batch của các thứ tự dữ liệu tác giả | [`tools/experiment/batch_purity.py`](../tools/experiment/batch_purity.py) | §3.5 |
+| — | Kiểm định, hạng, thống kê tổng hợp | [`stats.py`](../tools/analysis/stats.py), [`analyze_ablations.py`](../tools/analysis/analyze_ablations.py) | [`welch.csv`](../outputs/gap_analysis/welch.csv), [`three_way.csv`](../outputs/gap_analysis/three_way.csv) |
 
 **Kiểm định**: nhóm so với paper dùng Welch t-test từ (trung bình, σ, n = 30), hiệu chỉnh Holm trên 60 ô. Các thí nghiệm ghép cặp theo seed dùng Wilcoxon và khoảng tin cậy bootstrap 95%. Quy luật qua nhiều tập dùng Wilcoxon trên 10 tập.
 
@@ -329,16 +329,16 @@ SPL của nhóm thấp hơn trên Optical **hoàn toàn vì số bước tối �
 
 ```
 # Bảng ba nguồn và kiểm định
-python tools/gap_analysis/summ_author.py <dir>        # three_way.csv
-python tools/gap_analysis/stats.py <dir>              # welch.csv, σ nhị thức, Spearman
-# Cơ chế trên code tác giả (môi trường ../.venv-author-tf)
-../.venv-author-tf/Scripts/python.exe tools/gap_analysis/tf_checks.py <dir>                 # E1, E2
-../.venv-author-tf/Scripts/python.exe tools/gap_analysis/author_ablation.py <out> Pima\ Indians\ Diabetes SP_DENSITY on 30   # E5/E6
-../.venv-author-tf/Scripts/python.exe tools/gap_analysis/batch_purity.py
+python tools/analysis/summ_author.py <dir>        # three_way.csv
+python tools/analysis/stats.py <dir>              # welch.csv, σ nhị thức, Spearman
+# Cơ chế trên code tác giả (môi trường .venv-author-tf)
+.venv-author-tf/Scripts/python.exe tools/experiment/tf_checks.py <dir>                 # E1, E2
+.venv-author-tf/Scripts/python.exe tools/experiment/author_ablation.py <out> Pima\ Indians\ Diabetes SP_DENSITY on 30   # E5/E6
+.venv-author-tf/Scripts/python.exe tools/experiment/batch_purity.py
 # Pipeline nhóm (ghi vào <dir>, không ghi vào outputs/)
-.venv/Scripts/python.exe tools/gap_analysis/group_ablation.py <dir> isolet6238 no_curriculum author 200 0 9    # E7
-.venv/Scripts/python.exe tools/gap_analysis/group_ablation.py <dir> optical_digits no_curriculum default 370 0 9  # E8
-python tools/gap_analysis/analyze_ablations.py <dir>
+.venv/Scripts/python.exe tools/experiment/group_ablation.py <dir> isolet6238 no_curriculum author 200 0 9    # E7
+.venv/Scripts/python.exe tools/experiment/group_ablation.py <dir> optical_digits no_curriculum default 370 0 9  # E8
+python tools/analysis/analyze_ablations.py <dir>
 ```
 
 Kết quả thô đã lưu: [`outputs/gap_analysis/`](../outputs/gap_analysis/).

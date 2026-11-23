@@ -48,7 +48,7 @@ Thầy ưu tiên bản HF/Kaggle đã public. Phase B phải tìm và kiểm tra
 Nếu không tìm được bản khớp được xác minh, công cụ đi kèm giúp tạo release pilot từ nguồn UCI gốc. Đây là bước chuẩn bị một lần, không phải cách loader train lén quay lại UCI:
 
 ```powershell
-.\.venv\Scripts\python.exe tools\prepare_pilot_release.py --out hf_release
+.\.venv\Scripts\python.exe tools\data\prepare_pilot_release.py --out hf_release
 ```
 
 Công cụ tải 3 archive UCI, kiểm tra shape/nhãn, tạo CSV canonical, provenance, manifest với SHA256 và dataset card. Không tính scaler, KDE hoặc SMOTE, không huấn luyện. Mỗi dòng có row_id; label mapping được ghi lại (có thể khác mã số tác giả). Giữ raw archive làm evidence local, không đưa vào Git. Nếu rerun khác nội dung thì fail; chỉ ghi đè khi chủ động dùng `--overwrite`.
@@ -60,7 +60,7 @@ Chỉ dùng đường bootstrap này khi có lý do đáp ứng quy tắc nguồ
 Thay `YOUR_HF_USERNAME` bằng username thực; không phải GitHub username nếu hai tài khoản khác nhau:
 
 ```powershell
-.\.venv\Scripts\python.exe tools\publish_hf_release.py --repo-id YOUR_HF_USERNAME/dynamic-ddcl-benchmarks --folder hf_release --data-config configs/data_hf.json
+.\.venv\Scripts\python.exe tools\data\publish_hf_release.py --repo-id YOUR_HF_USERNAME/dynamic-ddcl-benchmarks --folder hf_release --data-config configs/data_hf.json
 ```
 
 Lệnh này **tạo/cập nhật dataset repo PUBLIC** và upload allowlist `manifest.json`, `README.md`, `data/*.csv`, `provenance/*.json`. Nó không upload `.env`, code, PDF hoặc toàn bộ project. Không có `delete_patterns`, không xóa file cũ. Không gọi từ notebook train. Chạy upload là hành động publish; người dùng quyết định bằng việc chạy command này. SDK hỗ trợ create_repo/upload_folder, không cần Git LFS thủ công.
@@ -70,7 +70,7 @@ Sau upload, script ghi `configs/data_hf.json` với commit SHA cụ thể và ma
 ## 6. Download từ cloud trong code
 
 ```powershell
-.\.venv\Scripts\python.exe tools\check_hf_data.py --config configs/data_hf.json --dataset haberman
+.\.venv\Scripts\python.exe tools\data\check_hf_data.py --config configs/data_hf.json --dataset haberman
 ```
 
 Trong Python/notebook (SDK Hub, không cần thư viện `datasets` để đọc CSV):
@@ -87,7 +87,7 @@ path = hf_hub_download(
 df = pd.read_csv(path)
 ```
 
-Đây là ví dụ API. Loader dự án phải kiểm tra cả manifest/file checksum/schema; dùng `tools/hf_data.py` làm công cụ hỗ trợ, rồi đưa interface phù hợp vào `src/`. Không chỉnh sửa file bên trong HF cache. `HF_HUB_OFFLINE=1` chỉ hoạt động nếu đúng revision đã cache; không dùng nó để né lần kiểm tra download sạch.
+Đây là ví dụ API. Loader dự án phải kiểm tra cả manifest/file checksum/schema; dùng `tools/data/hf_data.py` làm công cụ hỗ trợ, rồi đưa interface phù hợp vào `src/`. Không chỉnh sửa file bên trong HF cache. `HF_HUB_OFFLINE=1` chỉ hoạt động nếu đúng revision đã cache; không dùng nó để né lần kiểm tra download sạch.
 
 ## 7. W&B và Git
 

@@ -13,7 +13,7 @@ Ký hiệu mức độ: **[KHỚP]** đúng với paper · **[DIỄN GIẢI]** p
 2. **Ba chỗ code khác paper về bản chất**, đều ảnh hưởng tới việc so sánh số liệu:
    - Bước **SMOTE (optionalOversample) của Algorithm 1 không được dùng trong bất kỳ kết quả chính thức nào** (mặc định `none`, không config nào bật).
    - **MLP cố định (64, 32)**, không có Bayesian optimisation; paper dùng số tầng ẩn được tối ưu theo từng tập.
-   - **Cách chia quantile** là thuật toán do nhóm tự thiết kế (`kde_level_partition_v1`), không phải hàm của tác giả.
+   - **Cách chia quantile** là thuật toán do nhóm tự thiết kế (`kde_level_partition`), không phải hàm của tác giả.
 3. **Phạm vi**: mới có 3/10 tập dữ liệu của paper (Haberman, New-Thyroid, Banknote). Các hình/bảng không tái lập được hoặc chưa làm: Table 4, Fig. 3–5 (xem §2).
 4. **Kết quả**: ranking giữa các chiến lược **không tái lập được rõ ràng**: chênh lệch giữa 6 chiến lược trên New-Thyroid chỉ ≤ 0.6 điểm % trong khi độ lệch chuẩn ≈ 4.4; trên Haberman ≈ 3 điểm % so với độ lệch chuẩn 5.7–7.5. Số ensemble Table 3 của paper (đặc biệt Haberman 96.77%) lệch rất xa (−28 điểm %). Mục 5 giải thích nhiều khả năng đây là khác biệt giao thức đánh giá, chưa phải lỗi của code.
 5. **Có 3 phát hiện trong code đáng xử lý** (mục 6): lỗi không gian đặc trưng khi bật SMOTE (tiềm ẩn), Standard Ensemble thực chất luôn chọn lớp đa số khi hai thành viên bất đồng, và 6 thành viên DDCL Ensemble dùng cùng một trọng số khởi tạo.
@@ -42,7 +42,7 @@ Ký hiệu mức độ: **[KHỚP]** đúng với paper · **[DIỄN GIẢI]** p
 | Tâm lớp | Algorithm 1 dòng 2 (công thức viết `min` sai ký hiệu) | Trung bình từng lớp (`curriculum/geometry.py`) | [DIỄN GIẢI] (A03) |
 | Khoảng cách | Euclid tới tâm lớp; "normalised" ở phần Point | L2 trên **raw features** (chưa chuẩn hóa), rồi chia cho `‖r‖₂` của lớp | [DIỄN GIẢI] (D04). Paper không nói rõ phép chuẩn hóa |
 | KDE | `f̂ = 1/(|s|h) ΣK((x−x_i)/h)` trên `d_c` | `scipy.gaussian_kde` (Scott) trên **khoảng cách đã chuẩn hóa** | [DIỄN GIẢI] |
-| Quantile | `getQuantile(f̂)`, Fig. 2a của bài Static DDCL có nhóm kích cỡ khác nhau | `kde_level_partition_v1`: cắt mức mật độ ngang đều từ 0 đến đỉnh, `n_levels = 5` | [DIỄN GIẢI] (A04). Số bin không cố định |
+| Quantile | `getQuantile(f̂)`, Fig. 2a của bài Static DDCL có nhóm kích cỡ khác nhau | `kde_level_partition`: cắt mức mật độ ngang đều từ 0 đến đỉnh, `n_levels = 5` | [DIỄN GIẢI] (A04). Số bin không cố định |
 | Gộp bin giữa các lớp | Không mô tả | Gộp theo **chỉ số bin cục bộ** (bin 0 của lớp A cùng nhóm với bin 0 của lớp B) | [DIỄN GIẢI] (A05). Xem §6 về mức độ ghi nhận |
 | Oversampling | `optionalOversample(q)` cho quantile mất cân bằng | `within_bin_minority_v1` có cài đặt, nhưng **mặc định `none` và không config nào bật** | [CHƯA LÀM] trong kết quả chính thức |
 | DDCL-Density | Quantile đông mẫu = dễ, xếp từ nhiều → ít | Xếp bin theo số mẫu giảm dần, trong bin xếp theo khoảng cách tăng (`curriculum/scoring.py`) | [KHỚP] (thứ tự trong bin là lựa chọn thêm) |
@@ -58,7 +58,7 @@ Ký hiệu mức độ: **[KHỚP]** đúng với paper · **[DIỄN GIẢI]** p
 | Loss | Binary hoặc multiclass | 1 logit + BCEWithLogits / C logit + CrossEntropy | [KHỚP] |
 | Chia dữ liệu | 70/20/10 | Stratified 70/20/10, cố định ID theo seed | [KHỚP] về chữ; xem §5 về tỷ lệ thực của tác giả |
 | Validation | Có 20% nhưng paper không nói dùng làm gì | Chỉ theo dõi, không early stopping, lấy mô hình epoch cuối | [DIỄN GIẢI] |
-| DDCL Ensemble | 6 NN, mỗi NN một phương pháp, bỏ phiếu đều | `ensemble.py`: hard voting đều, hòa 3–3 thì chọn lớp có prior train cao hơn | [KHỚP] + tie-break do nhóm thêm (A09) |
+| DDCL Ensemble | 6 NN, mỗi NN một phương pháp, bỏ phiếu đều | `ensemble/voting.py`: hard voting đều, hòa 3–3 thì chọn lớp có prior train cao hơn | [KHỚP] + tie-break do nhóm thêm (A09) |
 | Standard Ensemble | 1 NN + 1 SVM, đa số phiếu | Hard vote 2 thành viên + tie-break theo prior | [KHỚP] về thành phần; xem §6.2 về hệ quả |
 | Số lần chạy | 30 | 30 seed (0–29) | [KHỚP] |
 
@@ -117,7 +117,7 @@ Mỗi mục dưới đây đọc trực tiếp từ mã nguồn; **tôi chưa ch
    `runner.py:prepare_curriculum_for_run` truyền `processed_train_X` (đã chuẩn hóa bằng StandardScaler) vào tham số `X_raw` của `resample_curriculum_bins`, trong khi tâm lớp (`geom.centroids`) và `class_norms` tính từ `raw_train_X` (chưa chuẩn hóa). Với mẫu tổng hợp, khoảng cách `‖x_synth(scaled) − μ(raw)‖` sẽ vô nghĩa. Vì không config nào bật SMOTE nên 2.070 lượt chạy hiện có không bị ảnh hưởng, nhưng ablation SMOTE (đang là "dự kiến") sẽ sai nếu không sửa. Đồng thời, các test chỉ có 7 lần nhắc tới smote/synth/n_levels, nên khả năng chưa test bao phủ trường hợp này.
 
 2. **Standard Ensemble gần như luôn chọn lớp đa số khi hai thành viên bất đồng.**
-   Với 2 thành viên (NN + SVM), mọi bất đồng đều là hòa 1–1 và được phá bằng prior của tập train (`ensemble.py:evaluate_standard_paper_baseline`). Comment trong code nhắc tới "average probabilities" nhưng không dùng. Hệ quả có thể thấy trong số liệu: Haberman có trung bình 3.4–5.4 phiếu hòa trên khoảng 31 mẫu test; độ chính xác cao nhất (74.5–74.8%) nhưng macro-F1 thấp nhất (52.4–53.4%), đúng kiểu thiên về lớp đa số (Haberman lớp 1 chiếm khoảng 73.5%, ước lượng từ phân bố dữ liệu, chưa kiểm tra lại với tập train thật). Nếu so "Standard Ensemble > DDCL Ensemble" trên Haberman, nên báo cùng macro-F1.
+   Với 2 thành viên (NN + SVM), mọi bất đồng đều là hòa 1–1 và được phá bằng prior của tập train (`ensemble/voting.py:evaluate_standard_paper_baseline`). Comment trong code nhắc tới "average probabilities" nhưng không dùng. Hệ quả có thể thấy trong số liệu: Haberman có trung bình 3.4–5.4 phiếu hòa trên khoảng 31 mẫu test; độ chính xác cao nhất (74.5–74.8%) nhưng macro-F1 thấp nhất (52.4–53.4%), đúng kiểu thiên về lớp đa số (Haberman lớp 1 chiếm khoảng 73.5%, ước lượng từ phân bố dữ liệu, chưa kiểm tra lại với tập train thật). Nếu so "Standard Ensemble > DDCL Ensemble" trên Haberman, nên báo cùng macro-F1.
 
 3. **Sáu thành viên DDCL dùng cùng trọng số khởi tạo.**
    `execute_single_run` gọi `create_mlp_model(seed=seed)` cho mọi chiến lược, nên với cùng seed, 6 mạng bắt đầu từ cùng một điểm. Đây là lựa chọn hợp lý để cô lập tác động của curriculum, nhưng làm giảm đa dạng của ensemble (bất đồng chỉ 0.4–6.7%), và có thể là lý do DDCL-6 và Controlled 6-NN cho kết quả trùng nhau (71.08 và 71.08 trên Haberman 200 epoch; 95.61 và 95.61 trên New-Thyroid). Paper không nói thành viên có khởi tạo độc lập hay không.

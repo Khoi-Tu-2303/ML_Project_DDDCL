@@ -59,9 +59,9 @@ Mức ảnh hưởng lên accuracy (Pima +1.48 điểm đến từ mẫu tổng 
 
 ```bash
 # Môi trường TF của tác giả; chạy từ ML_Project_DDDCL
-../.venv-author-tf/Scripts/python.exe tools/smote_illustration/s1_author_smote_trace.py      # §2
-../.venv-author-tf/Scripts/python.exe -W ignore tools/smote_illustration/s2_parents_and_split.py   # §3
-../.venv-author-tf/Scripts/python.exe tools/smote_illustration/s3_toy_example.py             # ví dụ hình NN5b
+.venv-author-tf/Scripts/python.exe tools/smote_illustration/s1_author_smote_trace.py      # §2
+.venv-author-tf/Scripts/python.exe -W ignore tools/smote_illustration/s2_parents_and_split.py   # §3
+.venv-author-tf/Scripts/python.exe tools/smote_illustration/s3_toy_example.py             # ví dụ hình NN5b
 bash tools/smote_illustration/splice_nn5.sh        # sinh TikZ và chèn NN5a-c vào 05_analysis.tex
 ```
 

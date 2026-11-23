@@ -4,7 +4,7 @@ Tài liệu nối tiếp [13_CODE_VS_PAPER.md](13_CODE_VS_PAPER.md) §5 và [18_
 
 Bản tóm tắt các yếu tố và mức đóng góp: [22_ENSEMBLE_GAP_FACTORS.md](22_ENSEMBLE_GAP_FACTORS.md).
 
-Ngày lập: 2026-11-20. Script: [`tools/ensemble_gap/`](../tools/ensemble_gap/). Kết quả: [`outputs/ensemble_gap/`](../outputs/ensemble_gap/).
+Ngày lập: 2026-11-20. Script chạy: [`tools/experiment/`](../tools/experiment/) (e1–e4, e6–e9); tổng hợp: [`tools/analysis/`](../tools/analysis/). Kết quả: [`outputs/ensemble_gap/`](../outputs/ensemble_gap/).
 
 ---
 
@@ -105,7 +105,7 @@ Không đổi so với NN6: 600 epoch chỉ chạy được qua `train_and_save`
 
 Tất cả đều ghi vào `outputs/ensemble_gap/`, không đụng vào các thư mục kết quả chính thức, và không sửa file nào trong `ML/DDCL`.
 
-### E1. Kiểm toán file ensemble của tác giả ([`e1_overlap_audit.py`](../tools/ensemble_gap/e1_overlap_audit.py))
+### E1. Kiểm toán file ensemble của tác giả ([`ensemble_test_overlap_audit.py`](../tools/experiment/ensemble_test_overlap_audit.py))
 
 So khớp từng hàng (giá trị làm tròn 6 chữ số) giữa `ensemble/<tập>_test.csv`, `ensemble/<tập>.csv` và `ecols/<tập>.csv`.
 
@@ -120,7 +120,7 @@ So khớp từng hàng (giá trị làm tròn 6 chữ số) giữa `ensemble/<t�
 * Optical có file `_test.csv` riêng (1797 hàng, bộ test gốc của UCI) và không chồng lấn với train. Điều này cho thấy chồng lấn chỉ xảy ra ở các tập mà tác giả tự chia.
 * Bộ tra bảng 1-NN không học gì đạt 96–100% trên file của tác giả, nghĩa là tập test này phần lớn đo khả năng **tra lại** dữ liệu đã thấy.
 
-### E2. Chạy lại Table 3 bằng nguyên văn code tác giả, có đối chứng nhân quả ([`e2_author_ensemble.py`](../tools/ensemble_gap/e2_author_ensemble.py))
+### E2. Chạy lại Table 3 bằng nguyên văn code tác giả, có đối chứng nhân quả ([`author_code_ensemble.py`](../tools/experiment/author_code_ensemble.py))
 
 * Gọi `curriculum_lib.experiments_neural_network(..., 'train_and_save', ensemble_mode=True)`: 600 epoch, 6 chiến lược. SVM gọi `experiments_svm(use_ensemble=True)`. Ensemble dùng đúng luật `mode()[0]` của tác giả.
 * Hai điều kiện, **cùng tập test cố định, cùng kích thước train**, mỗi điều kiện gồm 10 seed × 4 tập × (6 mạng + 1 SVM), tổng cộng 2 điều kiện là 560 lần huấn luyện:
@@ -171,7 +171,7 @@ So khớp từng hàng (giá trị làm tròn 6 chữ số) giữa `ensemble/<t�
 
 Accuracy trên hàng **chưa thấy** gần như bằng nhau giữa A và B, và bằng mức của nhóm. Toàn bộ phần chênh lệch nằm ở hàng **đã học**.
 
-### E3. Chiều ngược lại: mô hình của nhóm dưới giao thức tác giả ([`e3_group_model_protocols.py`](../tools/ensemble_gap/e3_group_model_protocols.py))
+### E3. Chiều ngược lại: mô hình của nhóm dưới giao thức tác giả ([`group_model_author_protocols.py`](../tools/experiment/group_model_author_protocols.py))
 
 Dùng `create_mlp_model` (64, 32) của nhóm, Adam 1e-3, batch 32, 600 epoch, SVM RBF C = 1. Mỗi giao thức 10 seed. Ba giao thức: A (file tác giả), B (tách đúng, cùng tập test), G (phân tầng 70/20/10 như pipeline nhóm).
 
@@ -187,7 +187,7 @@ Dùng `create_mlp_model` (64, 32) của nhóm, Adam 1e-3, batch 32, 600 epoch, S
 * Ở G, mạng của nhóm cho 65.5 / 70.3 / 73.9 / 96.8, đúng vùng kết quả chính thức của nhóm.
 * Lưu ý: ở Haberman, B (78.4) cao hơn G (65.5). Tập test cố định của tác giả có 83.9% lớp đa số, so với 73.5% trên toàn bộ dữ liệu. Chi tiết này chỉ để mô tả. Phép so A với B giữ nguyên tập test, nên không bị ảnh hưởng.
 
-### E4. Mô phỏng cách tạo file cho cả 6 tập ([`e4_construction_sim.py`](../tools/ensemble_gap/e4_construction_sim.py))
+### E4. Mô phỏng cách tạo file cho cả 6 tập ([`ensemble_file_construction_sim.py`](../tools/experiment/ensemble_file_construction_sim.py))
 
 Repo không có file ensemble cho Breast Cancer (D) và Cancer. Nhóm mô phỏng 1000 lần cách tạo "rút độc lập" (H_indep) và cách "tách đúng", rồi đo bằng bộ tra bảng 1-NN:
 
@@ -202,7 +202,7 @@ Repo không có file ensemble cho Breast Cancer (D) và Cancer. Nhóm mô phỏn
 
 Các số 100% của paper ở Breast Cancer và Cancer phù hợp với cùng cơ chế: dưới H_indep, chỉ một bộ tra bảng cũng đạt 100% trong 78–86% số lần. Đây là **suy luận từ mô phỏng**, chưa kiểm chứng trực tiếp được vì thiếu file.
 
-### E5. Kiểm tra lý thuyết, vai trò của epoch, luật hòa ([`e5_analyze.py`](../tools/ensemble_gap/e5_analyze.py))
+### E5. Kiểm tra lý thuyết, vai trò của epoch, luật hòa ([`author_code_ensemble_analyze.py`](../tools/analysis/author_code_ensemble_analyze.py))
 
 **Dự báo của §2.1.** Lấy $f$ và accuracy trên hàng đã học từ A, accuracy tổng quát hóa từ B, rồi dự báo accuracy thành viên ở A:
 
@@ -228,7 +228,7 @@ Sai số dự báo ≤ 1.4 điểm ở cả 4 tập. Phân rã tuyến tính gi�
 
 **Vai trò của 600 epoch** ([`fig_epoch_memorization.png`](../outputs/ensemble_gap/fig_epoch_memorization.png)). Ở A, accuracy trên hàng đã học tăng theo epoch: Liver 78 → 99.6%, Pima 82 → 98.8%. Accuracy trên hàng chưa học thì đứng yên hoặc giảm (Haberman 85 → 80%). DDCL Ensemble ở epoch 200 so với 600 (A): 93.5 → 96.1 (Haberman), 96.2 → 96.5 (Liver), 91.4 → 92.2 (Pima). Như vậy 600 epoch đóng góp thêm 0.3–2.6 điểm. Phần lớn khoảng cách đã có từ trước, do chồng lấn.
 
-### E6. Thống kê train / val / test của code tác giả, loại trừ bản sao vốn có ([`e6_split_stats.py`](../tools/ensemble_gap/e6_split_stats.py))
+### E6. Thống kê train / val / test của code tác giả, loại trừ bản sao vốn có ([`author_split_stats.py`](../tools/experiment/author_split_stats.py))
 
 Chạy nguyên văn phần chuẩn bị dữ liệu của `experiments_neural_network` (dòng 230–281) rồi dừng trước khi huấn luyện; 20 seed × 6 chiến lược × 2 chế độ. Đầy đủ bảng ở [`e6_split_stats.md`](../outputs/ensemble_gap/e6_split_stats.md). Ba cách loại trừ bản sao vốn có của benchmark:
 * **definite:** chỉ đếm hàng test có giá trị **duy nhất** trong dữ liệu đầy đủ; nếu nó nằm trong train thì chắc chắn là cùng một hàng vật lý.
@@ -259,7 +259,7 @@ Chặn dưới bằng đúng số naive ở cả 4 tập: toàn bộ chồng l�
 
 **Điều chỉnh cho E2.** `drop_remainder=True` làm rơi $n \bmod 32$ hàng cuối của `training_df` ở 3 chiến lược không SPL (tf.data không xáo), nên mạng không bao giờ học các hàng đó. Với NO_CL, số hàng test "đã học" giảm từ 23,1 xuống 18,1 (Haberman) và từ 17,9 xuống 12,9 (New-Thyroid). Ba chiến lược SPL giữ nguyên phần dư. Cột `frac_trained` của E2 tính theo `training_df`, nên hơi cao với NO_CL, CL-Density, CL-Point và accuracy trên "hàng đã học" hơi bị pha loãng. Kết luận A so với B không đổi vì nó dựa trên việc đổi file train, nhưng phép phân rã ở §3 E5 chưa dùng mốc "thực sự học".
 
-### E7. Pipeline của nhóm đọc hai file của tác giả ([`e7_group_pipeline_on_author_files.py`](../tools/ensemble_gap/e7_group_pipeline_on_author_files.py))
+### E7. Pipeline của nhóm đọc hai file của tác giả ([`group_pipeline_on_author_files.py`](../tools/experiment/group_pipeline_on_author_files.py))
 
 Giữ nguyên pipeline nhóm (`execute_single_run`, 6 chiến lược, MLP (64, 32), 600 epoch, `configs/ensemble.yaml`, `evaluate_ddcl_6strategy_ensemble`, `evaluate_standard_paper_baseline` với hòa phiếu theo prior). Chỉ vá nguồn dữ liệu: mỗi hàng của train file và test file có ID riêng nên giá trị trùng vẫn được giữ. Val = 20% hàng ngẫu nhiên của train file. 10 seed mỗi ô. A: train = file tác giả; B: train = đầy đủ trừ hàng test (cùng tập test cố định); G: chia phân tầng 70/20/10 hiện tại của nhóm (30 seed, `outputs/ensemble`).
 
@@ -288,7 +288,7 @@ Giữ nguyên pipeline nhóm (`execute_single_run`, 6 chiến lược, MLP (64, 
 * Khoảng thiếu còn lại: Liver DDCL (90,6 so với 97,1) có thể liên quan đến kiến trúc nhỏ hơn của nhóm (64, 32) so với mạng tinh chỉnh của tác giả, chưa kiểm. Liver Standard (70,3 so với 85,3) khớp với luật hòa phiếu: ở E5, cùng dự đoán nhưng hòa theo nhãn nhỏ nhất (luật tác giả) cho 87,1 và hòa theo prior (luật nhóm) cho 67,1.
 * Trong A, 6 mạng của nhóm dùng chung khởi tạo và chung validation split nên bất đồng chỉ 0,00–0,03 và ensemble chỉ hơn thành viên trung bình −0,6 đến +1,1 điểm, so với +4,3 đến +7,4 ở code tác giả (E5). E8 bên dưới tách riêng hai yếu tố này: chính validation split riêng của từng thành viên tạo ra phần chênh lệch đó, không phải khởi tạo.
 
-### E8. Khởi tạo ngẫu nhiên độc lập giữa các thành viên ([`e8_init_independence.py`](../tools/ensemble_gap/e8_init_independence.py))
+### E8. Khởi tạo ngẫu nhiên độc lập giữa các thành viên ([`ensemble_member_independence.py`](../tools/experiment/ensemble_member_independence.py))
 
 Code tác giả không đặt seed nào, nên 6 mạng khởi tạo độc lập, và mỗi mạng có validation split 20% riêng. Pipeline nhóm cho cả 6 mạng cùng khởi tạo và cùng split. E8 đổi từng yếu tố một trong pipeline nhóm (240 lượt ensemble, 10 seed, 600 epoch, 4 tập × 2 giao thức):
 * **S** (cơ sở = E7): khởi tạo chung, split chung.
@@ -369,10 +369,10 @@ Table 1 dùng giao thức khác: chia ngẫu nhiên tách rời (`training_df.sa
 
 ```bash
 # từ thư mục ML/
-ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/ensemble_gap/e1_overlap_audit.py      # vài giây
-bash ML_Project_DDDCL/tools/ensemble_gap/run_e2_all.sh                                                  # ~1 giờ, 10 tiến trình song song (môi trường .venv-author-tf)
-ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/ensemble_gap/e3_group_model_protocols.py  # ~30 phút
-ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/ensemble_gap/e4_construction_sim.py   # ~1 phút
-ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/ensemble_gap/e5_analyze.py            # tổng hợp, bảng, hình
+ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/experiment/ensemble_test_overlap_audit.py      # vài giây
+(cd ML_Project_DDDCL && bash tools/experiment/run_author_code_ensemble_all.sh)                                            # ~1 giờ, 10 tiến trình song song (môi trường .venv-author-tf)
+ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/experiment/group_model_author_protocols.py  # ~30 phút
+ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/experiment/ensemble_file_construction_sim.py   # ~1 phút
+ML_Project_DDDCL/.venv/Scripts/python.exe ML_Project_DDDCL/tools/analysis/author_code_ensemble_analyze.py            # tổng hợp, bảng, hình
 ```
 Trên Windows, đặt `PYTHONIOENCODING=utf-8` để in được tiếng Việt ra console.

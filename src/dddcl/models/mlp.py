@@ -11,6 +11,7 @@ Follows specifications from docs/03_METHOD_SPEC.md and docs/06_ARCHITECTURE.md:
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Sequence
 import numpy as np
 import torch
@@ -246,3 +247,63 @@ def create_mlp_model(
         seed=seed,
     )
 
+
+
+SUPPORTED_ACTIVATIONS = ("relu", "leaky_relu", "tanh", "gelu")
+
+
+@dataclass(frozen=True)
+class LayerSpec:
+    """One hidden layer: Linear(units) -> activation -> Dropout(dropout) (no Dropout layer if dropout == 0)."""
+
+    units: int
+    activation: str = "relu"
+    dropout: float = 0.0
+
+
+class LayerwiseMLP(MLPClassifier):
+    """MLPClassifier whose hidden layers each have their own width, activation and dropout.
+
+    Reuses the project's forward / loss / predict code and its deterministic initialisation scheme
+    (`reset_parameters`); only `self.network` differs. The base constructor is called with `seed=None`
+    exactly as the architecture-ablation scripts always did, so runs built from an architecture file
+    stay identical to those earlier runs.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        num_classes: int,
+        layers: Sequence[LayerSpec],
+        seed: int | None = None,
+    ) -> None:
+        super().__init__(
+            input_dim=input_dim,
+            num_classes=num_classes,
+            hidden_dims=[layer.units for layer in layers],
+            dropout_rate=0.0,
+            seed=None,
+        )
+        stack: list[nn.Module] = []
+        prev = input_dim
+        for layer in layers:
+            if not 0.0 <= layer.dropout < 1.0:
+                raise ValueError(f"dropout must be in [0.0, 1.0), got {layer.dropout}")
+            stack += [nn.Linear(prev, layer.units), _get_activation_module(layer.activation)]
+            if layer.dropout > 0.0:
+                stack.append(nn.Dropout(p=layer.dropout))
+            prev = layer.units
+        stack.append(nn.Linear(prev, self.output_dim))
+        self.network = nn.Sequential(*stack)
+        self.layer_specs = tuple(layers)
+        self.reset_parameters(seed=seed)
+
+
+def create_layerwise_mlp(
+    input_dim: int,
+    num_classes: int,
+    layers: Sequence[LayerSpec],
+    seed: int | None = None,
+) -> LayerwiseMLP:
+    """Factory for a LayerwiseMLP built from an architecture file's layer list."""
+    return LayerwiseMLP(input_dim=input_dim, num_classes=num_classes, layers=layers, seed=seed)

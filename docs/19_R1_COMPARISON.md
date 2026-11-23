@@ -19,7 +19,7 @@ Viết theo mục 5 của [Yeu_cau_Experimental_Reproduction.md](../../Yeu_cau_E
 | Chỉ số | Accuracy trên test, mô hình ở epoch cuối, đánh giá đúng một lần mỗi lần chạy |
 | Số liệu tổng hợp | [`outputs/r1_summary.csv`](../outputs/r1_summary.csv) |
 
-**Trạng thái W&B (chưa đạt yêu cầu mục 4).** Các lần chạy R1 hiện ghi ở chế độ `offline` hoặc `disabled` (`wandb_url.txt` trong từng thư mục run), nên **chưa có đường link W&B công khai** cho từng số. Dữ liệu từng epoch vẫn đầy đủ trong `trace.jsonl` và `metrics.json` của mỗi run. Việc còn lại là đồng bộ bằng [`tools/sync_wandb.py`](../tools/sync_wandb.py) và điền bảng ánh xạ vào README; trước đó, mỗi số trong slide chỉ trích được theo tên thư mục run chứ chưa theo link W&B.
+**Trạng thái W&B (chưa đạt yêu cầu mục 4).** Các lần chạy R1 hiện ghi ở chế độ `offline` hoặc `disabled` (`wandb_url.txt` trong từng thư mục run), nên **chưa có đường link W&B công khai** cho từng số. Dữ liệu từng epoch vẫn đầy đủ trong `trace.jsonl` và `metrics.json` của mỗi run. Việc còn lại là đồng bộ bằng [`tools/wandb/sync_wandb.py`](../tools/wandb/sync_wandb.py) và điền bảng ánh xạ vào README; trước đó, mỗi số trong slide chỉ trích được theo tên thư mục run chứ chưa theo link W&B.
 
 ---
 
@@ -146,8 +146,8 @@ Mỗi nguyên nhân dưới đây có lý thuyết và thí nghiệm kiểm ch�
 ## 3. So sánh với code gốc (yêu cầu 5.3)
 
 Code tác giả (`ECOLS-research-group/DDCL`, commit `c72c344`) chỉ được **đọc, chạy và đối chiếu đầu ra**; nhóm không sao chép vào `src/`. Hai lưu ý để minh bạch:
-- [`tools/run_author_code.py`](../tools/run_author_code.py) chạy nguyên văn code tác giả (30 lần × 8 tập × 6 chiến lược trong `outputs/author_rerun/`), chỉ đặt seed và ghi thêm lịch sử huấn luyện.
-- [`tools/gap_analysis/author_ablation.py`](../tools/gap_analysis/author_ablation.py) sao lại từng dòng một hàm của tác giả để giữ được các dòng test đã lấy mẫu, chỉ phục vụ chẩn đoán. Nó nằm ngoài `src/` và không phải sản phẩm triển khai của nhóm.
+- [`tools/experiment/run_author_code.py`](../tools/experiment/run_author_code.py) chạy nguyên văn code tác giả (30 lần × 8 tập × 6 chiến lược trong `outputs/author_rerun/`), chỉ đặt seed và ghi thêm lịch sử huấn luyện.
+- [`tools/experiment/author_ablation.py`](../tools/experiment/author_ablation.py) sao lại từng dòng một hàm của tác giả để giữ được các dòng test đã lấy mẫu, chỉ phục vụ chẩn đoán. Nó nằm ngoài `src/` và không phải sản phẩm triển khai của nhóm.
 
 ### 3.1 Chỗ hai pipeline rẽ khác nhau
 
@@ -189,4 +189,4 @@ Khi nhóm không tái lập được một con số của paper, có hai khả n
 - [ ] Mỗi số trong slide trích run W&B (hiện chỉ trích được theo tên thư mục run).
 - [ ] Xác nhận người phụ trách 7 tập còn lại; phần Table 3 (R2) xem doc 13 §4–5.
 
-Số liệu trong bảng §1 được sinh bằng [`tools/gap_analysis/r1_table.py`](../tools/gap_analysis/r1_table.py) từ `r1_summary.csv`.
+Số liệu trong bảng §1 được sinh bằng [`tools/analysis/paper_vs_group_table.py`](../tools/analysis/paper_vs_group_table.py) từ `r1_summary.csv`.

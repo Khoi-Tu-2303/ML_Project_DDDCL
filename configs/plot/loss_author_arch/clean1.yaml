@@ -1,0 +1,30 @@
+# Error loss Clean1 (train loss, mean 30 seed): pipeline của nhóm, CHỈ đổi kiến trúc sang mạng của tác giả
+#   384-160-240-16-16, ReLU-tanh-tanh-ReLU-ReLU, dropout 0.1 trước lớp ra (DDCL/curriculum_lib.py, commit c72c344).
+# Runs: outputs/runs_author_arch/clean1_<strategy>_s<seed>_author_arch (tools/experiment/run_author_arch.py).
+# Nhãn / màu / kiểu nét giống panel Clean1 của configs/plot/error_loss.yaml (= Fig. 3 bài báo).
+# Run: python tools/plot/plot_error_loss.py --config configs/plot/loss_author_arch/clean1.yaml
+runs_dir: outputs/runs_author_arch
+run_suffix: _author_arch
+output: outputs/figures/loss_author_arch/loss_group_author_arch_clean1.png
+metric: train_loss
+ylabel: Loss
+xlabel: Epoch
+figsize: [7.5, 5.5]
+dpi: 150
+seeds: null
+band: false
+linewidth: 1.5
+inset:
+  enabled: true
+  xlim: [25, 200]
+  ylim: null
+  rect: [0.33, 0.25, 0.62, 0.52]
+  connectors: [2, 4]
+panels:
+  - dataset: clean1
+    title: Error loss for Clean1
+    legend_loc: upper right
+    strategies:
+      - {id: self_paced,      label: Self-Paced Learning,       color: "#1f77b4", linestyle: dashed}
+      - {id: sp_ddcl_density, label: Self-Paced DDCL - Density, color: "#ff7f0e", linestyle: solid}
+      - {id: sp_ddcl_point,   label: Self-Paced DDCL - Point,   color: "#2ca02c", linestyle: solid}

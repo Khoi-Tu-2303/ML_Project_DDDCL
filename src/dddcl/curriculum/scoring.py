@@ -5,12 +5,21 @@ Implements DDCL-Density, DDCL-Point, No Curriculum, and Self-Paced baselines.
 
 from __future__ import annotations
 
-import hashlib
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+
+
+VALID_STRATEGIES = frozenset({
+    "no_curriculum",
+    "ddcl_density",
+    "ddcl_point",
+    "self_paced",
+    "sp_ddcl_density",
+    "sp_ddcl_point",
+})
 
 
 @dataclass(frozen=True)
@@ -25,16 +34,114 @@ class CurriculumResult:
     group_ids: Dict[str, int]
     scores: Dict[str, float]
     resampling_report: Dict[str, Any]
-    policy_hash: str
 
 
-def compute_policy_hash(strategy: str, params: Dict[str, Any]) -> str:
-    """Compute deterministic SHA-256 hash of curriculum configuration."""
-    hasher = hashlib.sha256()
-    hasher.update(strategy.encode("utf-8"))
-    for k in sorted(params.keys()):
-        hasher.update(f"{k}:{params[k]}".encode("utf-8"))
-    return hasher.hexdigest()[:16]
+ORDER_SOURCES = ("default", "author")
+
+
+def _author_sort_key(labels: Optional[np.ndarray], source_positions: Optional[np.ndarray], n: int):
+    """Key of the authors' class-grouped order: (class label, position in the source file, input index).
+
+    The authors build their pool with `groupby(class)` (`dataset.py:38`), so the classes come one after the other
+    (ascending label) and the rows of a class keep the order of the file.
+    """
+    if labels is None or source_positions is None or len(labels) != n or len(source_positions) != n:
+        raise ValueError("train_order='author' needs `labels` and `source_positions`, one per sample")
+    return lambda i: (int(labels[i]), float(source_positions[i]), i)
+
+
+def _order_no_curriculum(
+    sample_ids: List[str],
+    seed: int,
+    train_order: str,
+    labels: Optional[np.ndarray],
+    source_positions: Optional[np.ndarray],
+) -> Tuple[List[str], Dict[str, float]]:
+    """No Curriculum / Self-Paced base order.
+
+    default: a fixed pseudo-random permutation derived from `seed`.
+    author:  the authors' pool: classes one after the other (ascending label), rows of a class in file order,
+             no shuffling. Computed from `labels` and `source_positions`, not from the order of `sample_ids`.
+    """
+    if train_order == "author":
+        key = _author_sort_key(labels, source_positions, len(sample_ids))
+        ordered_ids = [sample_ids[i] for i in sorted(range(len(sample_ids)), key=key)]
+    else:
+        perm = np.random.RandomState(seed).permutation(len(sample_ids))
+        ordered_ids = [sample_ids[i] for i in perm]
+    return ordered_ids, {sid: float(rank) for rank, sid in enumerate(ordered_ids)}
+
+
+def _order_density(
+    sample_ids: List[str],
+    normalized_distances: np.ndarray,
+    bin_assignments: np.ndarray,
+    train_order: str,
+    labels: Optional[np.ndarray],
+    source_positions: Optional[np.ndarray],
+) -> Tuple[List[str], Dict[str, float]]:
+    """Density order: pooled bins from the largest to the smallest (higher count = easier, ties: lower bin index).
+
+    default: inside a bin, samples by normalized distance ascending (ties: sample id).
+    author:  inside a bin, the authors' class-grouped order (see `_author_sort_key`): the classes one after the
+             other, rows of a class in file order (the distance plays no part).
+    """
+    bin_counts = Counter(bin_assignments)
+    sorted_bins = sorted(bin_counts.keys(), key=lambda b: (-bin_counts[b], b))
+    author_key = _author_sort_key(labels, source_positions, len(sample_ids)) if train_order == "author" else None
+
+    bin_to_samples: Dict[int, List[Tuple[int, str, float]]] = {b: [] for b in sorted_bins}
+    for i, (sid, b, d) in enumerate(zip(sample_ids, bin_assignments, normalized_distances)):
+        bin_to_samples[b].append((i, sid, float(d)))
+
+    ordered_ids: List[str] = []
+    scores: Dict[str, float] = {}
+    for b in sorted_bins:
+        samples_in_bin = bin_to_samples[b]
+        if author_key is not None:
+            samples_in_bin.sort(key=lambda s: author_key(s[0]))
+        else:
+            samples_in_bin.sort(key=lambda s: (s[2], str(s[1])))
+        for _, sid, _ in samples_in_bin:
+            ordered_ids.append(sid)
+            scores[sid] = float(bin_counts[b])  # higher density = higher score = easier
+    return ordered_ids, scores
+
+
+def _order_point(
+    sample_ids: List[str],
+    normalized_distances: np.ndarray,
+    bin_assignments: np.ndarray,
+    train_order: str,
+    labels: Optional[np.ndarray],
+    source_positions: Optional[np.ndarray],
+) -> Tuple[List[str], Dict[str, float]]:
+    """Point order.
+
+    default: all samples by normalized distance ascending (shorter = easier), ties: sample id.
+    author:  the authors' `divide_by_quantile(point_scoring=True)` (`dataset.py`): every pooled bin is built with
+             `pd.concat(..., ignore_index=True)`, so each row carries its index *inside its bin*; then
+             `pd.concat(bins).sort_index()` sorts on that local index. The result is a round-robin over the
+             bins: the 1st row of every bin (bins in ascending index), then the 2nd row of every bin, and so on.
+             Inside a bin the rows are in the authors' class-grouped order (see `_author_sort_key`). The
+             distance plays no part. A bin that runs out of rows simply drops out of the later rounds.
+             Ties on the local index are broken by bin index; pandas' default `sort_index` (quicksort) does not
+             promise that order, so the authors' own order inside a round is not exactly reproducible.
+             The score is the local index (the round of the sample).
+    """
+    if train_order == "author":
+        author_key = _author_sort_key(labels, source_positions, len(sample_ids))
+        members: Dict[int, List[int]] = {}
+        for i, b in enumerate(bin_assignments):
+            members.setdefault(int(b), []).append(i)
+        keyed: List[Tuple[int, int, int]] = []  # (local index in bin, bin, input index)
+        for b in sorted(members):
+            for local, i in enumerate(sorted(members[b], key=author_key)):
+                keyed.append((local, b, i))
+        keyed.sort()
+        return [sample_ids[i] for _, _, i in keyed], {sample_ids[i]: float(local) for local, _, i in keyed}
+    items = sorted(zip(sample_ids, normalized_distances), key=lambda item: (item[1], str(item[0])))
+    return [item[0] for item in items], {sid: float(d) for sid, d in items}
 
 
 def create_curriculum(
@@ -44,7 +151,9 @@ def create_curriculum(
     bin_assignments: np.ndarray,
     seed: int = 42,
     resampling_report: Optional[Dict[str, Any]] = None,
-    keep_input_order: bool = False,
+    train_order: str = "default",
+    labels: Optional[np.ndarray] = None,
+    source_positions: Optional[np.ndarray] = None,
 ) -> CurriculumResult:
     """
     Create ordered train IDs and scores for one of the 6 strategies:
@@ -55,10 +164,11 @@ def create_curriculum(
     - sp_ddcl_density (uses density base order, dynamic pace in training)
     - sp_ddcl_point (uses point base order, dynamic pace in training)
 
-    keep_input_order=True keeps the order of `sample_ids` instead of reordering it:
-    no_curriculum/self_paced skip the seeded permutation, and ddcl_density/sp_ddcl_density
-    keep the input order inside each bin instead of sorting by distance. Point strategies
-    are unaffected.
+    `train_order` is the config value `train_order.<group>` of the strategy's group: `default` (the group's own
+    order) or `author` (the authors' order). What `author` means depends on the strategy, see `_order_no_curriculum`,
+    `_order_density` and `_order_point`. With `author`, `labels` (class of each sample) and `source_positions`
+    (position of each sample in the source file) are required, one per sample, for every strategy. The point
+    strategies also use `bin_assignments`: the authors' order is a round-robin over the bins.
     """
     n_samples = len(sample_ids)
     if len(normalized_distances) != n_samples or len(bin_assignments) != n_samples:
@@ -68,65 +178,21 @@ def create_curriculum(
     bin_map = {sid: int(b) for sid, b in zip(sample_ids, bin_assignments)}
     report = resampling_report or {"policy": "none"}
 
-    valid_strategies = {
-        "no_curriculum",
-        "ddcl_density",
-        "ddcl_point",
-        "self_paced",
-        "sp_ddcl_density",
-        "sp_ddcl_point",
-    }
-    if strategy not in valid_strategies:
-        raise ValueError(f"Unknown strategy: '{strategy}'. Supported: {sorted(valid_strategies)}")
+    if strategy not in VALID_STRATEGIES:
+        raise ValueError(f"Unknown strategy: '{strategy}'. Supported: {sorted(VALID_STRATEGIES)}")
+    if train_order not in ORDER_SOURCES:
+        raise ValueError(f"Unknown train_order: '{train_order}'. Supported: {list(ORDER_SOURCES)}")
 
     if strategy in {"no_curriculum", "self_paced"}:
-        if keep_input_order:
-            ordered_ids = list(sample_ids)
-        else:
-            # Fixed pseudo-random permutation derived from seed
-            rng = np.random.RandomState(seed)
-            perm = rng.permutation(n_samples)
-            ordered_ids = [sample_ids[i] for i in perm]
-        scores = {sid: float(rank) for rank, sid in enumerate(ordered_ids)}
-
+        ordered_ids, scores = _order_no_curriculum(sample_ids, seed, train_order, labels, source_positions)
     elif strategy in {"ddcl_point", "sp_ddcl_point"}:
-        # Point scoring: sort all samples by normalized distance ascending (shorter distance = easier)
-        # Stable tie-break by sample_id string
-        items = list(zip(sample_ids, normalized_distances))
-        items.sort(key=lambda item: (item[1], str(item[0])))
-        ordered_ids = [item[0] for item in items]
-        scores = {sid: float(d) for sid, d in items}
-
-    elif strategy in {"ddcl_density", "sp_ddcl_density"}:
-        # Density scoring: sort quantiles/bins by sample count descending (higher count = easier)
-        # Tie-break bins by bin index ascending
-        bin_counts = Counter(bin_assignments)
-        sorted_bins = sorted(bin_counts.keys(), key=lambda b: (-bin_counts[b], b))
-
-        # Group sample items by bin
-        bin_to_samples: Dict[int, List[Tuple[str, float]]] = {b: [] for b in sorted_bins}
-        for sid, b, d in zip(sample_ids, bin_assignments, normalized_distances):
-            bin_to_samples[b].append((sid, float(d)))
-
-        # Within each bin, sort stably by distance ascending, then sample_id
-        ordered_ids = []
-        scores = {}
-        current_rank = 0
-        for b in sorted_bins:
-            samples_in_bin = bin_to_samples[b]
-            if not keep_input_order:
-                samples_in_bin.sort(key=lambda s: (s[1], str(s[0])))
-            density_score = float(bin_counts[b])
-            for sid, _ in samples_in_bin:
-                ordered_ids.append(sid)
-                scores[sid] = density_score  # higher density = higher score = easier
-                current_rank += 1
-
-    hash_params: Dict[str, Any] = {"seed": seed, "n_samples": n_samples}
-    if keep_input_order:
-        # Added only when enabled so hashes of existing runs stay unchanged
-        hash_params["keep_input_order"] = True
-    policy_hash = compute_policy_hash(strategy, hash_params)
+        ordered_ids, scores = _order_point(
+            sample_ids, normalized_distances, bin_assignments, train_order, labels, source_positions
+        )
+    else:
+        ordered_ids, scores = _order_density(
+            sample_ids, normalized_distances, bin_assignments, train_order, labels, source_positions
+        )
 
     return CurriculumResult(
         strategy=strategy,
@@ -135,6 +201,5 @@ def create_curriculum(
         group_ids=bin_map,
         scores=scores,
         resampling_report=report,
-        policy_hash=policy_hash,
     )
 

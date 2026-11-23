@@ -13,7 +13,13 @@ from pathlib import Path
 import sys
 import time
 
-from dddcl.runner import load_yaml_or_json_config, execute_single_run
+from dddcl.runner import (
+    ConfigError,
+    execute_single_run,
+    load_yaml_or_json_config,
+    run_id_tail,
+    validate_matrix_config,
+)
 
 
 def run_dataset_final(
@@ -22,7 +28,10 @@ def run_dataset_final(
     resume: bool = True,
 ) -> None:
     cfg = load_yaml_or_json_config(config_path)
-    protocol_id = cfg.get("protocol_id", "paper_interpretation_clean_v1")
+    try:
+        validate_matrix_config(cfg)  # unknown dataset/strategy names stop here, before any run starts
+    except ConfigError as exc:
+        sys.exit(f"[-] {exc}")
     runs_dir = Path(cfg.get("runs_dir", "outputs/runs_final"))
     splits_dir = Path("outputs/splits")
     release_dir = Path("hf_release")
@@ -50,7 +59,7 @@ def run_dataset_final(
         for s in strategies:
             for seed in seeds:
                 run_index += 1
-                run_id = f"{d}_{s}_s{seed}"
+                run_id = f"{d}_{s}_s{seed}{run_id_tail(cfg)}"
                 status_file = runs_dir / run_id / "status.json"
                 if status_file.is_file():
                     skipped_count += 1

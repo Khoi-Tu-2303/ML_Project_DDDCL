@@ -1,0 +1,55 @@
+
+name: default
+type: mlp
+description: "MLP 64-32 ReLU, không dropout, giống nhau cho mọi dataset (kiến trúc mặc định của nhóm)."
+
+per_dataset:
+  haberman:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  banknote:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  breast_cancer_diagnostic:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  cancer:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  liver:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  pima:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  new_thyroid:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  clean1:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  isolet:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}
+
+  optical_digits:
+    layers:
+      - {units: 64, activation: relu, dropout: 0.0}
+      - {units: 32, activation: relu, dropout: 0.0}

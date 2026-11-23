@@ -1,38 +1,72 @@
-schema_version: 1
-status: official_final_benchmark
-protocol_id: paper_interpretation_clean_v1
-runs_dir: outputs/ensemble # ensemble runs; their member networks go to <runs_dir>/members
+runs_dir: outputs/ensemble 
 data_config: configs/data_hf.json
-# The 6 datasets of Table 3 (Banknote is not in Table 3).
-datasets: [breast_cancer_diagnostic, cancer, haberman, liver, pima, new_thyroid]
-# ddcl_6strategy: 6 networks (one per strategy) + equal hard vote.
-# standard_nn_svm: 1 no_curriculum network + 1 SVM (C=1, RBF, gamma=scale) + hard vote.
-ensembles: [ddcl_6strategy, standard_nn_svm]
+architecture: configs/architecture/default.yaml 
+author_dataset: false     # true | false 
+independent_init: false   # true | false  
+independent_split: false  # true | false
+datasets:
+  - breast_cancer_diagnostic
+  - cancer
+  - haberman
+  - liver
+  - pima
+  - new_thyroid
+ensembles:
+  - ddcl_6strategy
+  - standard_nn_svm
 seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
-device: cpu
-deterministic: true
-epochs: 600 # per member network (Table 3)
+epochs: 600 
 batch_size: 32
-drop_last: false
 optimizer:
-  name: adam
+  name: adam  # adam
   lr: 0.001
   weight_decay: 0.0
 split:
   train: 0.7
   validation: 0.2
   test: 0.1
-  stratify: true
+  stratify: true # true | false. Same cache rule as single_model.yaml; not allowed to differ from the default with author_dataset
+voting:
+  tie_break: prior  # prior
+standard_ensemble:
+  nn_strategy: no_curriculum  # no_curriculum | ddcl_density | ddcl_point 
+                              # self_paced | sp_ddcl_density | sp_ddcl_point
+  svm:
+    C: 1.0                
+    kernel: rbf            # rbf | linear | poly | sigmoid
+    gamma: scale           # scale | auto 
+    scaler: standard       # standard | minmax  
+bins:
+  n_levels: 5
+  kde_grid_points: 1000
+smote:
+  enabled: false  # true | false
+  method: smote  # smote (only option)
+  k_neighbors: 3
+  bins_ratio: 1.0
+  classes: all_minority  # lowest | all_minority
+  target: majority  # majority
+train_order:
+  no_curriculum: default  # default | author
+  curriculum_density: default  # default | author
+  curriculum_point: default  # default | author
 spl:
+  algorithm: default  # default | author
+  warmup_epochs: 0
   lambda_initial: 0.4
   lambda_max: 0.6
   growth: 1.1
-  empty_easy: min_loss_batch
-geometry:
-  input_space: raw_features
-  normalization: class_distance_l2
+
 tracking:
-  mode: offline # offline: written under <run>/wandb, upload later with `wandb sync`
-  project: dynamic-ddcl # one shared W&B project for all labs
-  # One W&B run per ensemble (members are not tracked). dataset and ensemble tags are added per run.
+  mode: disabled  # online | offline | disabled   
+  project: dynamic-ddcl
   tags: [reproduction, final, ensemble]
+  auto_tags:
+    - dataset
+    - strategy
+    # - architecture
+    # - author_dataset
+    # - independent_init
+    # - independent_split
+  run_name: "{dataset}_{strategy}_s{seed}"
+  run_suffix: ""

@@ -1,4 +1,6 @@
 .venv/
+.venv-author-tf/
+.venv-wandb/
 __pycache__/
 *.py[cod]
 *.egg-info/

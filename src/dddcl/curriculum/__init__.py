@@ -11,7 +11,7 @@ from dddcl.curriculum.geometry import (
 )
 from dddcl.curriculum.partition import (
     PartitionResult,
-    kde_level_partition_v1,
+    kde_level_partition,
     partition_by_class,
 )
 from dddcl.curriculum.resample import (
@@ -20,7 +20,6 @@ from dddcl.curriculum.resample import (
 )
 from dddcl.curriculum.scoring import (
     CurriculumResult,
-    compute_policy_hash,
     create_curriculum,
 )
 
@@ -30,12 +29,11 @@ __all__ = [
     "compute_class_distances",
     "compute_geometry",
     "PartitionResult",
-    "kde_level_partition_v1",
+    "kde_level_partition",
     "partition_by_class",
     "ResampleResult",
     "resample_curriculum_bins",
     "CurriculumResult",
-    "compute_policy_hash",
     "create_curriculum",
 ]
 

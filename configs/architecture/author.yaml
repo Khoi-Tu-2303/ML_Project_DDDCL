@@ -1,0 +1,73 @@
+
+name: author
+type: mlp
+description: "Kiến trúc theo từng dataset của tác giả (dropout một lớp trước lớp ra)."
+
+per_dataset:
+  haberman:
+    layers:
+      - {units: 352, activation: relu, dropout: 0.0}
+      - {units: 512, activation: tanh, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.1}
+
+  banknote:
+    layers:
+      - {units: 480, activation: tanh, dropout: 0.4}
+
+  breast_cancer_diagnostic:
+    layers:
+      - {units: 400, activation: tanh, dropout: 0.4}
+
+  cancer:
+    layers:
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 336, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+
+  liver:
+    layers:
+      - {units: 112, activation: relu, dropout: 0.0}
+      - {units: 224, activation: tanh, dropout: 0.0}
+      - {units: 208, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.2}
+
+  pima:
+    layers:
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.4}
+
+  new_thyroid:
+    layers:
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.5}
+
+  clean1:
+    layers:
+      - {units: 384, activation: relu, dropout: 0.0}
+      - {units: 160, activation: tanh, dropout: 0.0}
+      - {units: 240, activation: tanh, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.0}
+      - {units: 16, activation: relu, dropout: 0.1}
+
+  isolet:
+    layers:
+      - {units: 512, activation: relu, dropout: 0.0}
+
+  optical_digits:
+    layers:
+      - {units: 512, activation: tanh, dropout: 0.0}
+      - {units: 192, activation: relu, dropout: 0.0}
+      - {units: 160, activation: tanh, dropout: 0.0}
+      - {units: 480, activation: relu, dropout: 0.0}
+      - {units: 80, activation: tanh, dropout: 0.3}

@@ -276,7 +276,8 @@ ML_Project_DDDCL/
 │   ├── plot/                     #   Vẽ biểu đồ loss, ma trận nhầm lẫn
 │   ├── report/                   #   Ảnh Table theo bố cục paper
 │   ├── wandb/                    #   Đẩy run offline lên W&B, cập nhật summary
-│   └── data/                     #   Dựng, kiểm tra và công bố bản dataset trên Hugging Face
+│   ├── data/                     #   Dựng, kiểm tra và công bố bản dataset trên Hugging Face
+│   └── ci_check.py               #   Kiểm tra cú pháp Python và định dạng cấu hình YAML/JSON
 ├── notebooks/                    # Minh họa các bước
 ├── tests/                        # Kiểm thử pytest cho dữ liệu, curriculum, SPL, ensemble, config, tracking
 ├── docs/                         # Tài liệu

@@ -11,11 +11,11 @@ Viết theo mục 5 của [Yeu_cau_Experimental_Reproduction.md](../../Yeu_cau_E
 | Mục | Giá trị |
 |---|---|
 | Phạm vi | Full scope: 10 tập × 6 chiến lược × 30 seed = **1800 lần chạy**, thư mục [`outputs/single_model/`](../outputs/single_model/) (tên run `<tập>_<chiến lược>_s<seed>`) |
-| Tập cốt lõi của phần cá nhân | Haberman, New-Thyroid, Banknote (540 lần chạy). Bảy tập còn lại đã có số liệu nhưng người phụ trách trong nhóm chưa xác nhận (xem [PROGRESS.md](../PROGRESS.md)) |
+| Tập cốt lõi của phần cá nhân | Haberman, New-Thyroid, Banknote (540 lần chạy). Bảy tập còn lại đã có số liệu nhưng người phụ trách trong nhóm chưa xác nhận (xem [PROGRESS.md](PROGRESS.md)) |
 | Dữ liệu | Hugging Face `KieranTuVanKhoi/dynamic-ddcl-benchmarks`, revision `7cd02420…`, nạp bằng code và kiểm checksum (doc 02) |
 | Chia dữ liệu | Stratified 70/20/10, lưu theo `row_id` cho từng seed 0–29; mọi chiến lược dùng cùng split và cùng khởi tạo trọng số |
 | Mô hình | MLP (64, 32), ReLU, không dropout, Adam lr 0.001, batch 32; SPL λ 0.4 → 0.6, hệ số 1.1 |
-| Môi trường | Windows x86_64, Python 3.11.9, PyTorch 2.5.1, CPU ([ENVIRONMENT_STATUS.md](../ENVIRONMENT_STATUS.md)) |
+| Môi trường | Windows x86_64, Python 3.11.9, PyTorch 2.5.1, CPU ([ENVIRONMENT_STATUS.md](ENVIRONMENT_STATUS.md)) |
 | Chỉ số | Accuracy trên test, mô hình ở epoch cuối, đánh giá đúng một lần mỗi lần chạy |
 | Số liệu tổng hợp | [`outputs/r1_summary.csv`](../outputs/r1_summary.csv) |
 

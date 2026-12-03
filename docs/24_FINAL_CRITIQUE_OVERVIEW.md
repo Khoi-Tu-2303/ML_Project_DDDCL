@@ -46,14 +46,23 @@ $\rightarrow$ **Nhận xét:** Chưa có công trình nào phản biện lý thu
 
 ---
 
-## 3. Đề xuất 3 Điểm mạnh (có bằng chứng)
+## 3. Đề xuất 3 Điểm mạnh (có bằng chứng từ phần Đọc hiểu & Tái hiện)
 
-1. **S1 — Không cần mô hình giáo viên ngoài (Teacher-free & Model-agnostic):**
-   - *Lập luận & bằng chứng:* Thay vì phải huấn luyện thêm một mạng giáo viên (transfer teacher) để chấm độ khó, DDCL chỉ khai thác phân phối nội tại của dữ liệu đầu vào (tâm lớp + KDE 1D). Nhờ vậy áp dụng được cho nhiều họ mô hình (MLP, SVM, Random Forest) với chi phí tiền xử lý nhẹ — nhóm đã chạy toàn bộ 10 dataset × 30 seed ngay trên CPU.
-2. **S2 — Định hướng kết hợp đúng vấn đề nghiên cứu (Data Prior + Model Feedback):**
-   - *Lập luận & bằng chứng:* Kế thừa tinh thần SPCL (Jiang et al., 2015), mục tiêu kết hợp cấu trúc phân phối (DDCL) với phản hồi năng lực mô hình (SPL) giải quyết đúng hai cực hạn chế của CL thuần (cố định, thiếu thích ứng) và SPL thuần (thiếu dẫn hướng ban đầu, dễ rơi vào cực tiểu xấu). Hướng kết hợp này phù hợp với xu thế các khảo sát CL (Soviany 2022; Wang 2022) và các nghiên cứu mới (EDCO 2026).
-3. **S3 — Pipeline độc lập ổn định và tái lập được mặt bằng hiệu năng mô hình đơn:**
-   - *Lập luận & bằng chứng:* Trong Lab 1 (1.800 run trên 10 benchmark), khi cài đặt độc lập đúng quy trình phân tầng 70/20/10, đa số ô mô hình đơn lẻ của nhóm bám sát số liệu bài báo (chênh $< 1{,}5$ điểm, không khác biệt có ý nghĩa thống kê sau hiệu chỉnh Holm ở 53/60 ô) với độ lệch chuẩn nhỏ hơn và đường loss hội tụ mượt.
+> *Nguyên tắc:* Theo quy định môn học, mỗi điểm mạnh phải lập luận bằng bằng chứng cụ thể từ phần Đọc hiểu (M2) hoặc Tái hiện (Lab 1), không khẳng định suông và không mâu thuẫn với các hạn chế W1/W3.
+
+1. **S1 — Không cần mô hình giáo viên ngoài (Teacher-free & Model-agnostic) và tiền xử lý nhẹ:**
+   - *Nguồn bằng chứng:* Đọc hiểu (phân tích độ phức tạp & đối chiếu tiền nhiệm) + Tái hiện Lab 1.
+   - *Lập luận có căn cứ:* Nhiều phương pháp CL kinh điển (như Transfer Teacher — Weinshall et al. 2018; Hacohen & Weinshall 2019; tổng hợp trong Wang et al. 2022 & Soviany et al. 2022) bắt buộc phải huấn luyện trước một mô hình giáo viên lớn để chấm độ khó, làm tăng đáng kể chi phí tính toán. Ngược lại, DDCL chỉ tính tâm lớp $O(Nd)$ và chiếu dữ liệu $d$ chiều về **khoảng cách 1 chiều rồi chạy KDE 1D** ($O(NG)$ với lưới $G$ cố định), tránh được lời nguyền số chiều của ước lượng mật độ đa chiều, đồng thời **độc lập với họ mô hình** (áp dụng được cho MLP, SVM, Random Forest như Static DDCL 2024 đã thử).
+   - *Bằng chứng tái hiện Lab 1:* Nhóm chạy độc lập toàn bộ **1.800 run** (10 dataset × 6 chiến lược × 30 seed, lớn nhất 7.797 mẫu × 617 chiều ở ISOLET) hoàn toàn trên CPU với chi phí bước chuẩn bị curriculum rất nhỏ.
+
+2. **S2 — Chia mật độ theo từng lớp và tích hợp cân bằng cục bộ trong bin:**
+   - *Nguồn bằng chứng:* Đọc hiểu (Algorithm 1 & đối chiếu survey CL — Soviany et al. 2022, Wang et al. 2022).
+   - *Lập luận có căn cứ:* Các khảo sát CL chỉ ra một rủi ro phổ biến của curriculum theo độ khó: lớp thiểu số thường rơi vào vùng mật độ thấp/khó nên bị trì hoãn học, gây lệch phân phối huấn luyện ở các epoch đầu. DDCL thiết kế **chia bin riêng trong từng lớp rồi gộp các bin cùng mức độ khó giữa các lớp**, kết hợp tùy chọn oversampling (SMOTE) cục bộ trong các bin ít mẫu. Cách thiết kế theo từng lớp này đảm bảo **mọi lớp đều xuất hiện ngay từ các bin đầu**, giảm nguy cơ lệch lớp ban đầu so với việc đo mật độ toàn cục không phân lớp.
+
+3. **S3 — Tích hợp gọn ý tưởng Prior + Feedback và tái lập ổn định mặt bằng hiệu năng ở mô hình đơn:**
+   - *Nguồn bằng chứng:* Đọc hiểu (đối chiếu CL/SPL tiền nhiệm) + Số liệu Tái hiện Lab 1 (W&B `dynamic-ddcl`).
+   - *Lập luận có căn cứ:* Về thiết kế bài toán, Dynamic DDCL nhắm đúng khoảng trống giữa CL tĩnh (thiếu phản hồi từ mô hình — Bengio et al. 2009) và SPL thuần (thiếu tri thức dữ liệu ban đầu — Kumar et al. 2010), nhưng triển khai theo vòng lặp batch gọn nhẹ, không đòi hỏi giải bài toán tối ưu song song có thêm biến trọng số từng mẫu như SPCL (Jiang et al., AAAI 2015).
+   - *Bằng chứng tái hiện Lab 1 (W&B):* Khi nhóm cài đặt độc lập từ mô tả bài báo trên cả **60 ô** (10 dataset × 6 chiến lược, 30 seed mỗi ô), độ lệch tuyệt đối trung bình giữa nhóm và bài báo chỉ **0,99 điểm %** (trung vị độ lệch tương đối **0,70%**), và **53/60 ô không có khác biệt có ý nghĩa thống kê** sau hiệu chỉnh Holm ($p_{\text{Holm}} \ge 0{,}05$). Điều này chứng minh pipeline mô hình đơn đạt mặt bằng hiệu năng ổn định và khả thi trong thực tế.
 
 ---
 

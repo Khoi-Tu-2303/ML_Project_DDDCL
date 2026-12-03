@@ -95,6 +95,38 @@ def test_density_scoring_oracle():
     assert set(ordered[7:8]) == group2_samples, "Group with 1 sample should be last"
 
 
+@pytest.mark.parametrize("strategy", ["ddcl_density", "sp_ddcl_density"])
+def test_density_counts_real_samples_and_keeps_synthetic_samples(strategy):
+    sample_ids = ["r0", "r1", "r2", "r3", "r4", "s0", "s1", "s2", "s3"]
+    distances = np.array([0.4, 0.2, 0.3, 0.8, 0.6, 0.7, 0.1, 0.5, 0.9])
+    bins = np.array([0, 0, 0, 1, 1, 1, 1, 1, 2])
+    is_synthetic = np.arange(len(sample_ids)) >= 5
+
+    result = create_curriculum(strategy, sample_ids, distances, bins, is_synthetic=is_synthetic)
+
+    assert result.ordered_train_ids == ["r1", "r2", "r0", "s1", "s2", "r4", "s0", "r3", "s3"]
+    assert [result.scores[sid] for sid in result.ordered_train_ids] == [3, 3, 3, 2, 2, 2, 2, 2, 0]
+
+    author = create_curriculum(
+        strategy, sample_ids, distances, bins, train_order="author",
+        labels=np.zeros(len(sample_ids), dtype=int), source_positions=np.arange(len(sample_ids)),
+        is_synthetic=is_synthetic,
+    )
+    assert author.ordered_train_ids == ["r3", "r4", "s0", "s1", "s2", "r0", "r1", "r2", "s3"]
+    assert [author.scores[sid] for sid in author.ordered_train_ids] == [5, 5, 5, 5, 5, 3, 3, 3, 1]
+
+
+@pytest.mark.parametrize("strategy", ["ddcl_point", "sp_ddcl_point"])
+def test_point_scoring_ignores_synthetic_mask(strategy):
+    args = (strategy, ["r0", "r1", "s0"], np.array([0.3, 0.1, 0.2]), np.array([0, 1, 1]))
+    assert create_curriculum(*args, is_synthetic=np.array([False, False, True])) == create_curriculum(*args)
+
+
+def test_curriculum_rejects_synthetic_mask_with_wrong_length():
+    with pytest.raises(ValueError, match="is_synthetic"):
+        create_curriculum("ddcl_density", ["r0"], np.array([0.1]), np.array([0]), is_synthetic=np.array([], dtype=bool))
+
+
 # 3. Point scoring oracle test
 def test_point_scoring_oracle():
     # Distances [0.8, 0.1, 0.5] with IDs ['id0', 'id1', 'id2']

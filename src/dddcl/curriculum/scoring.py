@@ -79,15 +79,20 @@ def _order_density(
     train_order: str,
     labels: Optional[np.ndarray],
     source_positions: Optional[np.ndarray],
+    is_synthetic: Optional[np.ndarray],
 ) -> Tuple[List[str], Dict[str, float]]:
-    """Density order: pooled bins from the largest to the smallest (higher count = easier, ties: lower bin index).
+    """Order pooled bins by descending sample count, breaking ties by lower bin index.
 
-    default: inside a bin, samples by normalized distance ascending (ties: sample id).
-    author:  inside a bin, the authors' class-grouped order (see `_author_sort_key`): the classes one after the
-             other, rows of a class in file order (the distance plays no part).
+    default: count real samples only. Within each bin, order all samples by ascending normalized
+    distance, breaking ties by sample ID.
+    author: count all samples, including SMOTE rows. Within each bin, group by class and use file order
+    within each class (see `_author_sort_key`).
     """
-    bin_counts = Counter(bin_assignments)
-    sorted_bins = sorted(bin_counts.keys(), key=lambda b: (-bin_counts[b], b))
+    counted_bins = bin_assignments
+    if train_order == "default" and is_synthetic is not None:
+        counted_bins = bin_assignments[np.logical_not(is_synthetic)]
+    bin_counts = Counter(counted_bins)
+    sorted_bins = sorted(set(bin_assignments), key=lambda b: (-bin_counts[b], b))
     author_key = _author_sort_key(labels, source_positions, len(sample_ids)) if train_order == "author" else None
 
     bin_to_samples: Dict[int, List[Tuple[int, str, float]]] = {b: [] for b in sorted_bins}
@@ -154,6 +159,7 @@ def create_curriculum(
     train_order: str = "default",
     labels: Optional[np.ndarray] = None,
     source_positions: Optional[np.ndarray] = None,
+    is_synthetic: Optional[np.ndarray] = None,
 ) -> CurriculumResult:
     """
     Create ordered train IDs and scores for one of the 6 strategies:
@@ -169,10 +175,15 @@ def create_curriculum(
     `_order_density` and `_order_point`. With `author`, `labels` (class of each sample) and `source_positions`
     (position of each sample in the source file) are required, one per sample, for every strategy. The point
     strategies also use `bin_assignments`: the authors' order is a round-robin over the bins.
+
+    `is_synthetic` is a boolean mask with one entry per sample. None treats all samples as real.
+    The default density strategies exclude synthetic samples from their bin counts and include them in the order.
     """
     n_samples = len(sample_ids)
     if len(normalized_distances) != n_samples or len(bin_assignments) != n_samples:
         raise ValueError("Length mismatch between sample_ids, distances, and bin_assignments")
+    if is_synthetic is not None and is_synthetic.shape != (n_samples,):
+        raise ValueError("is_synthetic must have one entry per sample")
 
     dist_map = {sid: float(d) for sid, d in zip(sample_ids, normalized_distances)}
     bin_map = {sid: int(b) for sid, b in zip(sample_ids, bin_assignments)}
@@ -191,7 +202,7 @@ def create_curriculum(
         )
     else:
         ordered_ids, scores = _order_density(
-            sample_ids, normalized_distances, bin_assignments, train_order, labels, source_positions
+            sample_ids, normalized_distances, bin_assignments, train_order, labels, source_positions, is_synthetic
         )
 
     return CurriculumResult(

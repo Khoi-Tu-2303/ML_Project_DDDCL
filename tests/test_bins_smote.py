@@ -7,7 +7,7 @@ import pytest
 
 import dddcl.runner as R
 from dddcl.curriculum.geometry import compute_geometry
-from dddcl.curriculum.partition import kde_level_partition, partition_by_class
+from dddcl.curriculum.partition import PartitionResult, kde_level_partition, partition_by_class
 from dddcl.curriculum.resample import SmoteSettings, resample_curriculum_bins
 from dddcl.errors import ConfigError
 
@@ -240,6 +240,29 @@ def test_the_training_matrix_has_the_new_rows_scaled_like_the_train_set():
     )
     assert len(plain.y) == len(y)
     assert np.allclose(X[n:], scaler.transform(plain.X[n:]), atol=1e-5)    # new rows: SMOTE on raw, then scaled
+
+
+def test_density_bin_order_is_the_same_with_and_without_smote(monkeypatch):
+    data = _toy({0: {0: 6, 1: 6}, 1: {0: 7, 1: 4}})
+    # Fix KDE's output so real SMOTE grows bin 1 from 11 to 14 rows, past bin 0's 12.
+    partition = PartitionResult(
+        boundaries={0: [0.0, 0.1, 1.0], 1: [0.0, 0.1, 1.0]},
+        bin_assignments=data["bin_assignments"],
+        n_bins_per_class={0: 2, 1: 2},
+        fallback_classes=[],
+    )
+    monkeypatch.setattr(R, "partition_by_class", lambda *args, **kwargs: partition)
+    raw = data["X_raw"]
+    args = (raw, raw, data["y"], data["sample_ids"], "toy", "ddcl_density", 0)
+
+    without_smote, *_ = R.prepare_curriculum_for_run(*args)
+    with_smote, X, y, ids = R.prepare_curriculum_for_run(*args, smote_settings=SmoteSettings())
+
+    assert len(X) == len(y) == len(ids) == 26
+    assert set(with_smote.ordered_train_ids) == set(ids)
+    assert [with_smote.group_ids[sid] for sid in with_smote.ordered_train_ids] == [0] * 12 + [1] * 14
+    real_order = [sid for sid in with_smote.ordered_train_ids if sid in without_smote.group_ids]
+    assert real_order == without_smote.ordered_train_ids
 
 
 def test_report_lists_before_and_after_and_the_settings():

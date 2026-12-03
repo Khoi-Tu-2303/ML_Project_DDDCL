@@ -1,4 +1,4 @@
-runs_dir: outputs/single_model_author
+runs_dir: outputs/empirical_different_strategies
 data_config: configs/data_hf.json
 architecture: configs/architecture/author.yaml  
 datasets:
@@ -59,4 +59,4 @@ tracking:
     # - spl_algorithm
   run_name: "{dataset}_{strategy}_s{seed}"
   # placeholder: {dataset} {strategy} {seed} {architecture} {train_order} {spl_algorithm}
-  run_suffix: ""
+  run_suffix: "diff_stra"

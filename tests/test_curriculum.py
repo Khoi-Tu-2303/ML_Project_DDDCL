@@ -346,3 +346,42 @@ def test_author_order_needs_the_labels(strategy):
 def test_unknown_train_order_is_rejected():
     with pytest.raises(ValueError, match="Unknown train_order"):
         create_curriculum("no_curriculum", ["a"], np.array([0.1]), np.array([0]), train_order="class_blocks")
+
+
+def _oversampled_toy():
+    """Bin 0: 3 real samples. Bin 1: 2 real + 3 synthetic (s*), so it is the larger bin only if those are counted."""
+    ids = ["a0", "a1", "a2", "b0", "b1", "s0", "s1", "s2"]
+    dists = np.array([0.1, 0.2, 0.3, 0.6, 0.8, 0.5, 0.7, 0.9])
+    bins = np.array([0, 0, 0, 1, 1, 1, 1, 1])
+    return ids, dists, bins, np.array([i.startswith("s") for i in ids])
+
+
+@pytest.mark.parametrize("strategy", ["ddcl_density", "sp_ddcl_density"])
+def test_density_ranks_bins_by_their_real_samples_only(strategy):
+    ids, dists, bins, synthetic = _oversampled_toy()
+    res = create_curriculum(strategy, ids, dists, bins, is_synthetic=synthetic)
+    # bin 0 first; the synthetic rows stay in bin 1, mixed with its real rows by distance
+    assert res.ordered_train_ids == ["a0", "a1", "a2", "s0", "b0", "s1", "b1", "s2"]
+    assert res.scores["a0"] == 3.0 and res.scores["s0"] == res.scores["b0"] == 2.0
+    # without the flag every sample counts
+    assert create_curriculum(strategy, ids, dists, bins).ordered_train_ids[:2] == ["s0", "b0"]
+
+
+def test_is_synthetic_does_not_change_the_point_order():
+    ids, dists, bins, synthetic = _oversampled_toy()
+    assert (create_curriculum("ddcl_point", ids, dists, bins, is_synthetic=synthetic).ordered_train_ids
+            == create_curriculum("ddcl_point", ids, dists, bins).ordered_train_ids)
+
+
+def test_author_density_order_still_counts_the_synthetic_samples():
+    ids, dists, bins, synthetic = _oversampled_toy()
+    res = create_curriculum("ddcl_density", ids, dists, bins, train_order="author", is_synthetic=synthetic,
+                            labels=np.zeros(len(ids), dtype=int), source_positions=np.arange(len(ids)))
+    assert res.ordered_train_ids == ["b0", "b1", "s0", "s1", "s2", "a0", "a1", "a2"]
+    assert res.scores["a0"] == 3.0 and res.scores["b0"] == 5.0
+
+
+def test_is_synthetic_needs_one_flag_per_sample():
+    with pytest.raises(ValueError, match="is_synthetic"):
+        create_curriculum("ddcl_density", ["a", "b"], np.array([0.1, 0.2]), np.array([0, 0]),
+                          is_synthetic=np.array([False]))

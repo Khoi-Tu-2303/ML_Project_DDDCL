@@ -322,7 +322,8 @@ def prepare_curriculum_for_run(
 
     `smote_settings` (the config section `smote`) switches oversampling on. SMOTE runs on `raw_train_X`, where the
     centroids are; `scale` (the train-fitted scaler's transform, None if there is no scaler) then brings the new
-    samples into the space of `processed_train_X`, which is the training matrix that is returned.
+    samples into the space of `processed_train_X`, which is the training matrix that is returned. In the `default`
+    density order the new samples stay in their bin but do not count towards its density.
 
     `train_order` is `default` or `author` (the config value of the strategy's group) and is handed to the scoring.
     `train_file_pos` (position of each train row in the source file) is needed by the point strategies with
@@ -373,6 +374,7 @@ def prepare_curriculum_for_run(
         train_order=train_order,
         labels=resampled.y,
         source_positions=source_positions,
+        is_synthetic=np.arange(len(resampled.y)) >= n_real,  # the new SMOTE rows come after the real ones
     )
 
     return curr_result, train_X, resampled.y, resampled.sample_ids

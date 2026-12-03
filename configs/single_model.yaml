@@ -43,7 +43,7 @@ smote:
   classes: all_minority  # lowest | all_minority
   target: majority  # majority
 train_order:
-  no_curriculum: default  # default | author
+  no_curriculum: default  # default | author | shuffle (xáo lại mỗi epoch, chỉ strategy no_curriculum)
   curriculum_density: default  # default | author
   curriculum_point: default  # default | author
 spl:
@@ -53,7 +53,7 @@ spl:
   lambda_max: 0.6  
   growth: 1.1  
 tracking:
-  mode: disabled  # online | offline | disabled
+  mode: offline  # online | offline | disabled
   project: dynamic-ddcl  
   tags: [reproduction, final, headline] 
   auto_tags:

@@ -208,6 +208,7 @@ Hai script trên đọc toàn bộ thiết lập từ YAML. Các thí nghiệm �
 |---|---|---|
 | `architecture` | `configs/architecture/default.yaml` \| `configs/architecture/author.yaml` | Mạng 64-32 của nhóm, hoặc mạng riêng của từng dataset theo bảng siêu tham số của tác giả |
 | `train_order.no_curriculum`, `.curriculum_density`, `.curriculum_point` | `default` \| `author` | Thứ tự mẫu của nhóm (hoán vị theo seed, sắp theo khoảng cách trong bin) hoặc của tác giả (các mẫu cùng lớp xếp liền khối) |
+| `train_order.no_curriculum` | `shuffle` | Giá trị riêng của khóa này: từ thứ tự `default`, xáo lại mẫu và chia batch lại ở mỗi epoch. Hoán vị chỉ phụ thuộc (seed, epoch) nên chạy lại cùng seed cho cùng kết quả. Chỉ strategy `no_curriculum` xáo, `self_paced` vẫn chạy như `default` |
 | `spl.algorithm`, `spl.warmup_epochs` | `default`/`0` \| `author`/`10` | SPL của nhóm, hoặc SPL kiểu tác giả: warm-up 10 epoch, sau đó chỉ học tập batch dễ |
 | `smote.enabled` | `false` \| `true` | Bật SMOTE trong bin (tắt trong mọi kết quả chính) |
 | `author_dataset` | `false` \| `true` | Chỉ có ở config ensemble. Dùng cặp file train/test ensemble của tác giả thay cho split 70/20/10 |

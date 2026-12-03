@@ -28,6 +28,7 @@ from dddcl.training.loop import (
     create_curriculum_batches,
     evaluate_batch_losses,
     evaluate_dataset,
+    reshuffle_batches,
     train_dddcl_model,
     train_single_epoch_spl,
     train_single_epoch_standard,
@@ -353,3 +354,84 @@ class TestDeterminismAndResume:
 
             with pytest.raises(ValueError, match="Checkpoint fingerprint mismatch"):
                 load_checkpoint(ckpt_path, expected_fingerprint="different_fingerprint_hash")
+
+
+def _toy_batches(n: int = 22, batch_size: int = 5) -> list[BatchData]:
+    """Batches in the identity order; row i holds the value i, so rows can be traced through a shuffle."""
+    X = np.repeat(np.arange(n, dtype=np.float32)[:, None] / n, 3, axis=1)
+    y = np.arange(n, dtype=np.int64) % 2
+    sample_ids = [f"id_{i}" for i in range(n)]
+    curr_res = CurriculumResult(
+        strategy="no_curriculum",
+        ordered_train_ids=sample_ids,
+        distances={sid: 0.0 for sid in sample_ids},
+        group_ids={sid: 0 for sid in sample_ids},
+        scores={sid: 0.0 for sid in sample_ids},
+        resampling_report={"policy": "none"},
+    )
+    return create_curriculum_batches(X, y, sample_ids, curr_res, batch_size=batch_size)
+
+
+def _ids(batches: list[BatchData]) -> list[str]:
+    return [sid for b in batches for sid in b.sample_ids]
+
+
+class TestEpochShuffle:
+    """Opt-in per-epoch reshuffle of No Curriculum, seeded by (seed, epoch)."""
+
+    def test_order_is_a_function_of_seed_and_epoch(self) -> None:
+        base = _toy_batches()
+        np.random.seed(1)
+        first = _ids(reshuffle_batches(base, seed=3, epoch=2))
+        np.random.seed(2)  # the global RNG plays no part
+        assert _ids(reshuffle_batches(base, seed=3, epoch=2)) == first
+        assert _ids(reshuffle_batches(base, seed=3, epoch=3)) != first
+        assert _ids(reshuffle_batches(base, seed=4, epoch=2)) != first
+        assert _ids(base) == [f"id_{i}" for i in range(22)]  # input not modified
+
+    def test_every_sample_once_with_its_own_features_and_label(self) -> None:
+        shuffled = reshuffle_batches(_toy_batches(), seed=0, epoch=1)
+        assert [b.batch_id for b in shuffled] == [0, 1, 2, 3, 4]
+        assert [len(b.y) for b in shuffled] == [5, 5, 5, 5, 2]
+        assert sorted(_ids(shuffled)) == sorted(f"id_{i}" for i in range(22))
+        for b in shuffled:
+            rows = [int(sid.split("_")[1]) for sid in b.sample_ids]
+            assert torch.allclose(b.X[:, 0], torch.tensor(rows, dtype=torch.float32) / 22)
+            assert b.y.tolist() == [r % 2 for r in rows]
+
+    @staticmethod
+    def _train(epochs: int, shuffle_seed: int | None, model=None, optimizer=None, **kwargs):
+        if model is None:
+            model = create_mlp_model(input_dim=3, num_classes=2, hidden_dims=(8,), seed=5)
+            optimizer = optim.Adam(model.parameters(), lr=0.02)
+        trained, history = train_dddcl_model(
+            model=model, optimizer=optimizer, batches=_toy_batches(), strategy="no_curriculum",
+            epochs=epochs, shuffle_seed=shuffle_seed, **kwargs,
+        )
+        return {k: v.clone() for k, v in trained.state_dict().items()}, [h["train_loss"] for h in history]
+
+    def test_same_seed_same_run_and_differs_from_fixed_order(self) -> None:
+        w1, l1 = self._train(4, shuffle_seed=7)
+        w2, l2 = self._train(4, shuffle_seed=7)
+        assert l1 == l2
+        assert all(torch.equal(w1[k], w2[k]) for k in w1)
+        _, fixed = self._train(4, shuffle_seed=None)
+        assert l1 != fixed
+
+    def test_resume_matches_uninterrupted_run(self) -> None:
+        w_full, l_full = self._train(4, shuffle_seed=7)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model = create_mlp_model(input_dim=3, num_classes=2, hidden_dims=(8,), seed=5)
+            optimizer = optim.Adam(model.parameters(), lr=0.02)
+            self._train(2, 7, model, optimizer, checkpoint_dir=tmpdir)
+            w_res, l_res = self._train(4, 7, model, optimizer, checkpoint_dir=tmpdir, resume=True)
+        assert l_res == l_full
+        assert all(torch.equal(w_full[k], w_res[k]) for k in w_full)
+
+    def test_rejected_for_spl_strategies(self) -> None:
+        model = create_mlp_model(input_dim=3, num_classes=2, hidden_dims=(8,), seed=5)
+        with pytest.raises(ValueError, match="shuffle_seed"):
+            train_dddcl_model(
+                model=model, optimizer=optim.Adam(model.parameters()), batches=_toy_batches(),
+                strategy="self_paced", epochs=1, shuffle_seed=0,
+            )

@@ -402,7 +402,15 @@ def get_dataset_bundle_smart(
 # `train_order` in the config: which data order each strategy group uses.
 #   default = the group's own pipeline (seeded permutation for no_curriculum, rows sorted by distance inside a bin)
 #   author = the authors' order: rows of the same class contiguous (internally "class_blocks")
+#   shuffle = group no_curriculum only: the default order, reshuffled every epoch (seeded by (seed, epoch)).
+#             Only the strategy `no_curriculum` reshuffles; `self_paced`, in the same group, runs as `default`.
 ORDER_GROUPS = ("no_curriculum", "curriculum_density", "curriculum_point")
+SHUFFLE_ORDER = "shuffle"
+GROUP_ORDER_SOURCES = {
+    "no_curriculum": (*ORDER_SOURCES, SHUFFLE_ORDER),
+    "curriculum_density": ORDER_SOURCES,
+    "curriculum_point": ORDER_SOURCES,
+}
 STRATEGY_ORDER_GROUP = {
     "no_curriculum": "no_curriculum",
     "self_paced": "no_curriculum",
@@ -417,8 +425,9 @@ _LEGACY_TRAIN_ORDER = {"split": "default", "class_blocks": "author"}  # scalar s
 def resolve_train_orders(value: Any) -> dict[str, str]:
     """Normalise config `train_order` into {no_curriculum|curriculum_density|curriculum_point: default|author}.
 
-    Accepts a mapping (missing groups default to `default`) or a single value for every group
-    (`default`, `author`, or the legacy `split` / `class_blocks`). Raises ConfigError on anything else.
+    The group `no_curriculum` also accepts `shuffle`. Accepts a mapping (missing groups default to `default`) or a
+    single value for every group (`default`, `author`, or the legacy `split` / `class_blocks`). Raises ConfigError
+    on anything else.
     """
     if value is None:
         return {g: "default" for g in ORDER_GROUPS}
@@ -434,8 +443,9 @@ def resolve_train_orders(value: Any) -> dict[str, str]:
             if key not in ORDER_GROUPS:
                 errors.append(f"Unknown train_order key '{key}'.{_suggest(key, list(ORDER_GROUPS))} Valid: {list(ORDER_GROUPS)}")
         for key, source in value.items():
-            if key in ORDER_GROUPS and source not in ORDER_SOURCES:
-                errors.append(f"Unknown train_order.{key} '{source}'.{_suggest(source, list(ORDER_SOURCES))} Valid: {list(ORDER_SOURCES)}")
+            valid = GROUP_ORDER_SOURCES.get(key)
+            if valid is not None and source not in valid:
+                errors.append(f"Unknown train_order.{key} '{source}'.{_suggest(source, list(valid))} Valid: {list(valid)}")
         if errors:
             raise ConfigError("\n  - ".join(errors))
         return {g: value.get(g, "default") for g in ORDER_GROUPS}
@@ -563,7 +573,14 @@ def resolve_run_settings(raw_config: Mapping[str, Any], dataset_id: str, strateg
     if strategy not in STRATEGY_ORDER_GROUP:
         raise ConfigError(f"Unknown strategy '{strategy}'. Valid: {sorted(STRATEGY_ORDER_GROUP)}")
     order_source = resolve_train_orders(raw_config.get("train_order"))[STRATEGY_ORDER_GROUP[strategy]]
-    train_order = "class_blocks" if order_source == "author" else "split"  # name recorded in resolved_config (and the fingerprint)
+    shuffle_each_epoch = order_source == SHUFFLE_ORDER and strategy == "no_curriculum"
+    if order_source == SHUFFLE_ORDER:
+        order_source = "default"  # the base order handed to the scoring; reshuffling happens in the training loop
+    # name recorded in resolved_config (and the fingerprint)
+    if shuffle_each_epoch:
+        train_order = SHUFFLE_ORDER
+    else:
+        train_order = "class_blocks" if order_source == "author" else "split"
 
     opt = resolve_optimizer_config(raw_config.get("optimizer"))
     spl_cfg = raw_config.get("spl", {})
@@ -620,6 +637,7 @@ def resolve_run_settings(raw_config: Mapping[str, Any], dataset_id: str, strateg
     return {
         "train_order": train_order,
         "order_source": order_source,
+        "shuffle_each_epoch": shuffle_each_epoch,
         "epochs": fields["epochs"],
         "batch_size": fields["batch_size"],
         "lambda_init": fields["lambda_init"],
@@ -636,7 +654,7 @@ def resolve_run_settings(raw_config: Mapping[str, Any], dataset_id: str, strateg
         # what tracking.auto_tags / tracking.run_name can show for this run (see tracking.SINGLE_RUN_FIELDS)
         "tag_info": {
             "architecture": arch_name,
-            "train_order": "author" if train_order == "class_blocks" else "default",
+            "train_order": SHUFFLE_ORDER if shuffle_each_epoch else order_source,
             "spl_algorithm": spl_algorithm,
             "warmup_epochs": warmup_epochs,
             "optimizer": opt["name"],
@@ -847,6 +865,7 @@ def execute_single_run(
         checkpoint_freq=1,
         tracker=tracker,
         resume=resume,
+        shuffle_seed=seed if settings["shuffle_each_epoch"] else None,
     )
 
     duration = time.time() - start_time

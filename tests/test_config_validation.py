@@ -194,6 +194,32 @@ def test_run_order_follows_the_strategys_group_and_keeps_legacy_names():
     assert "train_order" not in resolve_run_settings(cfg, "haberman", "ddcl_density")["fields"]
 
 
+def test_shuffle_is_only_a_value_of_the_no_curriculum_group(release_dir):
+    validate_matrix_config(_cfg(train_order={"no_curriculum": "shuffle"}), release_dir=release_dir)
+    for value in ({"curriculum_density": "shuffle"}, {"curriculum_point": "shuffle"}, "shuffle"):
+        with pytest.raises(ConfigError, match="Unknown train_order"):
+            validate_matrix_config(_cfg(train_order=value), release_dir=release_dir)
+
+
+def test_shuffle_applies_to_the_no_curriculum_strategy_only():
+    cfg = {"train_order": {"no_curriculum": "shuffle"}}
+    settings = {s: resolve_run_settings(cfg, "haberman", s) for s in STRATEGY_ORDER_GROUP}
+    assert [s for s, v in settings.items() if v["shuffle_each_epoch"]] == ["no_curriculum"]
+    assert {v["order_source"] for v in settings.values()} == {"default"}  # the base order is the default one
+    assert settings["no_curriculum"]["fields"]["train_order"] == "shuffle"
+    assert settings["no_curriculum"]["tag_info"]["train_order"] == "shuffle"
+    # self_paced shares the config key but runs as `default`: same fingerprint fields as without the option
+    assert settings["self_paced"]["fields"] == resolve_run_settings({}, "haberman", "self_paced")["fields"]
+
+
+def test_switching_to_shuffle_with_the_same_runs_dir_is_rejected(tmp_path, release_dir):
+    runs = tmp_path / "runs"
+    _fake_completed_run(runs, "haberman_no_curriculum_s0")
+    cfg = _cfg(runs_dir=str(runs), datasets=["haberman"], strategies=["no_curriculum"], seeds=[0])
+    with pytest.raises(ConfigError, match=r"(?s)already holds completed runs.*train_order=None.*shuffle"):
+        validate_matrix_config({**cfg, "train_order": {"no_curriculum": "shuffle"}}, release_dir=release_dir)
+
+
 def test_conflict_check_is_per_strategy(tmp_path, release_dir):
     runs = tmp_path / "runs"
     _fake_completed_run(runs, "haberman_ddcl_density_s0")

@@ -3,7 +3,8 @@
 Follows specifications from docs/03_METHOD_SPEC.md, docs/06_ARCHITECTURE.md,
 and docs/07_VERIFICATION.md:
 - Pure PyTorch CPU training loop with deterministic execution.
-- Stable batch partitions derived directly from curriculum order without random shuffle.
+- Stable batch partitions derived directly from curriculum order without random shuffle. The one exception is the
+  opt-in per-epoch shuffle of non-SPL training (`shuffle_seed`), whose order is a function of (seed, epoch) only.
 - SPL loop:
   * Epoch begins: model.eval(), torch.no_grad(), compute exact per-batch loss.
   * compute_pace_decision() separates Easy and Hard batches with stable sort.
@@ -128,6 +129,34 @@ def create_curriculum_batches(
         ))
 
     return batches
+
+
+def reshuffle_batches(batches: Sequence[BatchData], seed: int, epoch: int) -> list[BatchData]:
+    """Mini-batches of one epoch with the samples of `batches` permuted and cut again.
+
+    The permutation depends on (seed, epoch) only: no global RNG is read or advanced, so a run is repeatable and a
+    resumed run sees the same order as an uninterrupted one. `batches` (the base order, cut with one batch size,
+    last batch possibly shorter) is not modified.
+    """
+    if not batches:
+        return []
+    batch_size = len(batches[0].sample_ids)
+    X = torch.cat([b.X for b in batches])
+    y = torch.cat([b.y for b in batches])
+    sample_ids = [sid for b in batches for sid in b.sample_ids]
+    perm = np.random.RandomState([seed, epoch]).permutation(len(sample_ids))
+
+    shuffled: list[BatchData] = []
+    for b_idx, start_pos in enumerate(range(0, len(sample_ids), batch_size)):
+        indices = perm[start_pos:start_pos + batch_size]
+        index_t = torch.as_tensor(indices, dtype=torch.long)
+        shuffled.append(BatchData(
+            batch_id=b_idx,
+            sample_ids=[sample_ids[i] for i in indices],
+            X=X[index_t],
+            y=y[index_t],
+        ))
+    return shuffled
 
 
 def evaluate_batch_losses(
@@ -403,6 +432,7 @@ def train_dddcl_model(
     checkpoint_freq: int = 1,
     tracker: ExperimentTracker | None = None,
     resume: bool = False,
+    shuffle_seed: int | None = None,
 ) -> tuple[nn.Module, list[dict[str, Any]]]:
     """Full independent training loop with checkpointing and tracking.
     
@@ -443,6 +473,9 @@ def train_dddcl_model(
         Tracker for logging epoch metrics.
     resume : bool, default=False
         If True and checkpoint exists, resume training.
+    shuffle_seed : int, optional
+        None (default): every epoch trains `batches` as given. Otherwise the samples are reshuffled and cut into
+        new batches every epoch, see `reshuffle_batches`. Not available for SPL strategies.
 
     Returns
     -------
@@ -450,6 +483,8 @@ def train_dddcl_model(
         Trained model and list of epoch trace records.
     """
     is_spl = strategy in ("self_paced", "sp_ddcl_density", "sp_ddcl_point")
+    if is_spl and shuffle_seed is not None:
+        raise ValueError(f"shuffle_seed is not available for SPL strategies, got strategy '{strategy}'")
     start_epoch = 1
     current_lambda = float(lambda_init)
     history: list[dict[str, Any]] = []
@@ -501,7 +536,7 @@ def train_dddcl_model(
             epoch_acct = train_single_epoch_standard(
                 model=model,
                 optimizer=optimizer,
-                batches=batches,
+                batches=batches if shuffle_seed is None else reshuffle_batches(batches, shuffle_seed, epoch),
             )
             next_lambda = 0.0
 

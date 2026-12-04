@@ -1,18 +1,20 @@
-runs_dir: outputs/empirical_different_strategies
+runs_dir: outputs/geometry_score
 data_config: configs/data_hf.json
 architecture: configs/architecture/author.yaml  
 datasets:
   - haberman
-  - new_thyroid
+  # - new_thyroid
   - banknote
-  - breast_cancer_diagnostic
+  # - breast_cancer_diagnostic
   - cancer
   - clean1
   - liver
   - pima
+  # - optical_digits
+  # - isolet
 strategies:
   - no_curriculum
-  - self_paced
+  # - self_paced
 seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29] 
 epochs: 200
 batch_size: 32 
@@ -38,7 +40,7 @@ smote:
   classes: lowest  # lowest | all_minority
   target: majority  # majority
 train_order:
-  no_curriculum: shuffle  # default | author | shuffle (xáo lại mỗi epoch, chỉ strategy no_curriculum)
+  no_curriculum: default  # default | author | shuffle (xáo lại mỗi epoch, chỉ strategy no_curriculum)
   curriculum_density: default  # default | author
   curriculum_point: default  # default | author
 spl:
@@ -50,7 +52,7 @@ spl:
 tracking:
   mode: offline  # online | offline | disabled
   project: dynamic-ddcl  
-  tags: [empirical, different_strategies] 
+  tags: [empirical, geometry_score] 
   auto_tags:
     - dataset
     - strategy
@@ -59,4 +61,4 @@ tracking:
     # - spl_algorithm
   run_name: "{dataset}_{strategy}_s{seed}"
   # placeholder: {dataset} {strategy} {seed} {architecture} {train_order} {spl_algorithm}
-  run_suffix: "diff_stra"
+  run_suffix: "geometry_score"

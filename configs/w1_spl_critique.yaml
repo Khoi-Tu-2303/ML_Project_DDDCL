@@ -1,0 +1,106 @@
+# Pre-registered configuration for W1 (Self-Paced Learning Critique: TN1-TN4)
+# All experimental hyperparameters, policies, and decision thresholds are fixed
+# prior to inspecting test outcomes.
+
+output_dir: outputs/w1_spl_critique
+data_config: configs/data_hf.json
+
+common:
+  dtype: float64
+  device: cpu
+  dropout_rate: 0.0
+  shuffle: false
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0
+  loss: cross_entropy
+  # L in Algorithm 2 line 11: mean loss over easy batches evaluated in eval/no_grad after Pass 1.
+  easy_loss_definition: post_pass1_eval_mean
+  # Threshold update rule for scheduled lambda: min(lambda_max, lambda * growth) at end of each epoch.
+  lambda_init: 0.4
+  lambda_max: 0.6
+  lambda_growth: 1.1
+
+tracking:
+  project: dynamic-ddcl
+  mode: offline
+  tags:
+    - demonstration
+    - w1_spl_critique
+
+decision_criteria:
+  weight_match_tol: 1.0e-12
+  acceptance_shift_pp: 30.0
+  accuracy_equivalence_pp: 1.0
+
+tn1:
+  datasets:
+    - pima
+    - haberman
+    - banknote
+  strategy: ddcl_density
+  hidden_dims: [64, 32]
+  activation: relu
+  split:
+    train: 0.7
+    validation: 0.2
+    test: 0.1
+    stratify: true
+  bins:
+    n_levels: 5
+    kde_grid_points: 1000
+  warmup_epochs: 2
+  eval_epochs: 10
+  empty_easy_policy: no_update
+  lambdas: [0.2, 0.4, 0.6, 0.8, 1.0, schedule]
+  seeds: [0, 1, 2, 3, 4]
+  conditions: [A, A_prime, B, C, D, E1, E2]
+
+tn2:
+  datasets:
+    - pima
+    - haberman
+  strategy: ddcl_density
+  hidden_dims: [64, 32]
+  activation: relu
+  split:
+    train: 0.7
+    validation: 0.2
+    test: 0.1
+    stratify: true
+  bins:
+    n_levels: 5
+    kde_grid_points: 1000
+  warmup_epochs: 2
+  eval_epochs: 198
+  empty_easy_policy: no_update
+  lambda_mode: schedule
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+  conditions: [A, D, E1, E2]
+
+tn3:
+  data_seed: 100
+  dim: 20
+  n_train: 2000
+  n_eval: 10000
+  rhos: [0.0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4]
+  hidden_dims: [16]
+  activation: relu
+  epochs: 40
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  thresholds: [0.4, 0.6]
+
+tn4:
+  data_seed: 200
+  dim: 20
+  n_train: 2340
+  n_eval: 4680
+  class_sep: 2.2
+  k_values: [2, 3, 10, 26]
+  hidden_dims: [64]
+  activation: relu
+  tn4a_epochs: 40
+  tn4b_epochs: 15
+  tn4b_policies: [no_update, return_zero]
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  thresholds: [0.4, 0.6]

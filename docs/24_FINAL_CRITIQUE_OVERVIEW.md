@@ -76,6 +76,13 @@ $\rightarrow$ **Nhận xét:** Chưa có công trình nào phản biện lý thu
 
 *(Ngoài ra, thí nghiệm so sánh công bằng với `no_curriculum: shuffle` mỗi epoch ở `configs/single_model_empirical_base.yaml` & `single_model_empirical_ddcl.yaml` là bằng chứng bổ trợ rất tốt cho nhận định của Wu et al. 2021 và có thể đưa vào `README.md`.)*
 
+### Kết quả W1 đã chọn cho poster
+
+- **TN1–TN2 — Ảnh hưởng của thứ tự batch.** Khi giữ nguyên thành phần từng batch, đảo hoặc xáo thứ tự batch cho chênh lệch trọng số lớn nhất bằng **0** ở cả **13/13 tổ hợp** bộ dữ liệu–thiết lập ngưỡng đáp ứng tiêu chí kiểm chứng TN1. Trên Pima với $\lambda = 0{,}4$, chia lại mẫu vào các batch cho chênh lệch trọng số lớn nhất **0,1493**. Trong TN2, cả 6 khoảng tin cậy 95% của chênh lệch accuracy so với cấu hình A đều chứa 0 trên Pima và Haberman (30 seed mỗi tập). [Hình F1 trên Pima](../figures/w1/F1_order_invariance_pima.png) · [Run đảo batch](https://wandb.ai/dnphat/dynamic-ddcl/runs/TN1-pima-lam0.4-condB-s0) · [Run xáo batch](https://wandb.ai/dnphat/dynamic-ddcl/runs/TN1-pima-lam0.4-condC-s0)
+- **TN3–TN4 — Độ nhạy của ngưỡng loss cố định.** Khi tăng nhiễu nhãn từ 0% lên 30% trong TN3, tỷ lệ batch trên tập đánh giá đáp ứng $L_b < \lambda$ giảm từ **100% xuống 0%** với $\lambda = 0{,}4$ và từ **100% xuống 16,77%** với $\lambda = 0{,}6$. Trong TN4a với 26 lớp, tập đánh giá có **0% batch đạt ngưỡng** ở cả hai mức trong 40 epoch. [Hình F2 về nhiễu nhãn](../figures/w1/F2_noise_acceptance.png) · [Run TN3 ở 30% nhiễu](https://wandb.ai/dnphat/dynamic-ddcl/runs/TN3-rho0.30-s0) · [Run TN4a với 26 lớp](https://wandb.ai/dnphat/dynamic-ddcl/runs/TN4a-K26-s0)
+
+Các bảng tổng hợp và hình gốc nằm trong run tổng hợp W1. [Báo cáo W1](https://wandb.ai/dnphat/dynamic-ddcl/reports/W1-Self-Paced-Learning-Critique-Order-Invariance-and-Fixed-Threshold-Behavior--VmlldzoxODQwNTY3Mw) · [Run tổng hợp W1](https://wandb.ai/dnphat/dynamic-ddcl/runs/w1-spl-critique-summary)
+
 ---
 
 ## 5. Hai phương án chọn trục cho Poster A2 để nhóm bỏ phiếu chốt

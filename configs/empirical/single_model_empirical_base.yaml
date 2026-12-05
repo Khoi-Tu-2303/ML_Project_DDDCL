@@ -7,7 +7,7 @@ datasets:
   - banknote
   # - breast_cancer_diagnostic
   - cancer
-  - clean1
+  # - clean1
   - liver
   - pima
   # - optical_digits

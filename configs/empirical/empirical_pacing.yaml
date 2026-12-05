@@ -1,0 +1,44 @@
+# Thực nghiệm hàm pacing g(i): dùng với tools/experiment/pacing_run.py (tham số g(i) khai báo trong script).
+# Thiết lập huấn luyện giữ như mốc không pacing trong outputs/geometry_score và outputs/label_noise (SMOTE tắt).
+# Chiến lược no_curriculum (hoán vị ngẫu nhiên cố định theo seed) là đối chứng thứ tự ngẫu nhiên có pacing.
+# Script tự thêm vào runs_dir, run_suffix và tags phần ứng với từng điều kiện nhãn.
+runs_dir: outputs/pacing
+data_config: configs/data_hf.json
+architecture: configs/architecture/author.yaml
+datasets: [cancer, liver]
+strategies: [no_curriculum, ddcl_density, ddcl_point]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+epochs: 200
+batch_size: 32
+optimizer:
+  name: adam
+  lr: 0.001
+  weight_decay: 0.0
+  eps: 1.0e-7
+split:
+  train: 0.7
+  validation: 0.2
+  test: 0.1
+  stratify: true
+bins:
+  n_levels: 6
+  kde_grid_points: 200
+smote:
+  enabled: false
+train_order:
+  no_curriculum: default
+  curriculum_density: default
+  curriculum_point: default
+spl:
+  algorithm: author
+  warmup_epochs: 10
+  lambda_initial: 0.4
+  lambda_max: 0.6
+  growth: 1.1
+tracking:
+  mode: offline
+  project: dynamic-ddcl
+  tags: [empirical, pacing]
+  auto_tags: [dataset, strategy]
+  run_name: "{dataset}_{strategy}_s{seed}_pacing"
+  run_suffix: "pacing"

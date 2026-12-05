@@ -245,17 +245,63 @@ Mỗi dòng ứng với một thí nghiệm trong slide. Report W&B là các rep
 | 5 | Triển khai Self-Paced Learning | `tools/experiment/spl_factor_ablation.py <out_dir> <dataset> <strategy> both 0 29` (tương đương `spl.algorithm: author`, `spl.warmup_epochs: 10`); bảng: `tools/analysis/analyze_spl_factor_ablation.py`, `tools/analysis/analyze_spl_all_datasets.py` | [Authors-Style Self-Paced Learning per Dataset](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Authors-Style-Self-Paced-Learning-per-Dataset--VmlldzoxODM0NTQwNA) | SPL kiểu tác giả (warm-up 10 epoch, chỉ học tập batch dễ) giảm số bước cập nhật trọng số từ khoảng 28 500–31 100 xuống 16 800. Optical Digits khi đó đạt 98.1, sát paper (98.2–98.4). |
 | 6 | Ensemble: tác động của dữ liệu tác giả, split độc lập và khởi tạo độc lập | `tools/experiment/run_group_pipeline_on_author_files_all.sh` (ô S, gọi `group_pipeline_on_author_files.py`) và `tools/experiment/run_ensemble_member_independence_all.sh` (ô I, V, IV, gọi `ensemble_member_independence.py`) | [Independent Initialization and Validation Split in the DDCL Ensemble on the Authors' Data](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Independent-Initialization-and-Validation-Split-in-the-DDCL-Ensemble-on-the-Authors-Data--VmlldzoxODM0NTQ1MQ) | Chỉ đổi sang file train/test của tác giả đã đưa DDCL Ensemble trên Haberman từ 69.2 lên 95.8. Thêm khởi tạo và split độc lập thì đạt 97.7, sát paper (96.8). |
 
-### 4.1. Phản biện thực nghiệm: điểm độ khó của DDCL
+### 4.1. Hạn chế: điểm độ khó hình học của DDCL không nhìn thấy lớp còn lại
 
-Hạn chế được kiểm tra: DDCL Point/Density chấm độ khó chỉ từ khoảng cách tới tâm lớp của chính mẫu, trong khi độ khó phân loại phụ thuộc p(y\|x). Tags W&B: `empirical`, `score_difficulty` (E1); `empirical`, `oracle_order` (E2).
+#### Lập luận
+
+DDCL chấm độ khó của mẫu (x, y) từ khoảng cách chuẩn hóa tới tâm lớp của chính nó, `‖x − μ_y‖ / s_y`, nên chỉ dùng dữ liệu của lớp y. Độ khó phân loại `1 − p(y|x)` lại phụ thuộc mọi lớp. Nếu tịnh tiến riêng một lớp, mọi khoảng cách trong từng lớp giữ nguyên, nên **thứ tự curriculum không đổi** trong khi độ khó phân loại có thể đổi hoàn toàn. Giả định ngầm "xa tâm là khó" vì vậy không được bảo đảm: nó đúng hay ngược tùy vị trí tương đối giữa các lớp.
+
+Hai thí nghiệm dưới đây lần lượt hỏi: trên dữ liệu thật, điểm có tương quan với độ khó không (E1), và một thứ tự lấy từ phản hồi của mô hình cho kết quả huấn luyện thế nào (E2). Tags W&B: `empirical`, `score_difficulty` (E1); `empirical`, `oracle_order` (E2).
 
 | # | Thí nghiệm | Script sinh ra | W&B | Run cho thấy điều gì |
 |--:|---|---|---|---|
-| E1 | Dữ liệu thật: tương quan giữa điểm và độ khó No Curriculum ngoài mẫu | `tools/analysis/score_vs_heldout_difficulty.py` | [Do the DDCL Difficulty Scores Measure Difficulty?](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Do-the-DDCL-Difficulty-Scores-Measure-Difficulty?--VmlldzoxODQwODI1Mw==) | Trên 5 dataset đạt balanced accuracy ≥ 90%, quan hệ đơn điệu yếu: Spearman của DDCL Point 0,23 / 0,07 / 0,34 / 0,03 / 0,12 (banknote, breast cancer, cancer, clean1, new thyroid), của DDCL Density 0,11 / 0,07 / 0,24 / −0,03 / 0,02. Khoảng tin cậy 95% của cả hai điểm chứa 0 trên breast cancer, clean1 và new thyroid. Số liệu và khoảng tin cậy: run [`e2_score_difficulty_spearman_summary`](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/runs/e2_score_difficulty_spearman_summary). |
-| E2 | Học theo thứ tự độ khó đo từ mạng, so với No Curriculum, DDCL Point và DDCL Density: 5 dataset × 4 thứ tự × 30 seed, SMOTE và SPL tắt, tag W&B `oracle_order`. Độ khó của một mẫu train là trung bình 1 − p(nhãn đúng) từ các mạng No Curriculum không học mẫu đó (10 fold phân tầng trong tập train, lặp 3 lần) | clean1: `tools/experiment/oracle_order_run.py` và `tools/experiment/oracle_order_class_nc.py` với `configs/empirical/empirical_oracle_order.yaml`; banknote, breast cancer, cancer, new thyroid: `tools/experiment/oracle_order_multi.py --variants nc_class ddcl_point ddcl_density oracle_easy` với `configs/empirical/empirical_oracle_order_multi.yaml`; report: `tools/report/wandb_oracle_order_report.py` | [Training Order by Model-Based Difficulty: Loss and Accuracy per Dataset](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Training-Order-by-Model-Based-Difficulty:-Loss-and-Accuracy-per-Dataset--VmlldzoxODQwOTU1Mw==) | Train loss trung bình ở epoch 150–200 thấp nhất khi học theo độ khó từ mạng trên 4/5 dataset (clean1: 0,0010, so với 0,039 của No Curriculum, 0,014 của DDCL Point và 0,0046 của DDCL Density; banknote là ngoại lệ). Test accuracy thì không tách biệt rõ: trong 15 so sánh theo cặp seed giữa thứ tự này và ba thứ tự kia, chỉ một khoảng tin cậy 95% không chứa 0 (breast cancer, hơn DDCL Point 0,35 điểm, p = 0,023, chưa hiệu chỉnh so sánh bội). |
+| E1 | Dữ liệu thật: tương quan Spearman giữa điểm DDCL Point, DDCL Density và độ khó ngoài mẫu | `tools/analysis/score_vs_heldout_difficulty.py` | [Do the DDCL Difficulty Scores Measure Difficulty?](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Do-the-DDCL-Difficulty-Scores-Measure-Difficulty?--VmlldzoxODQwODI1Mw==)| Điểm DDCL tương quan hạng yếu với độ khó. |
+| E2 | Huấn luyện theo thứ tự độ khó phản hồi từ mô hình, so với No Curriculum, DDCL Point và DDCL Density: 5 dataset × 4 thứ tự × 30 seed | clean1: `tools/experiment/oracle_order_run.py` và `tools/experiment/oracle_order_class_nc.py` với `configs/empirical/empirical_oracle_order.yaml`; banknote, breast cancer, cancer, new thyroid: `tools/experiment/oracle_order_multi.py --variants nc_class ddcl_point ddcl_density oracle_easy` với `configs/empirical/empirical_oracle_order_multi.yaml`; report: `tools/report/wandb_oracle_order_report.py` | [Training Order by Model-Based Difficulty: Loss and Accuracy per Dataset](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Training-Order-by-Model-Based-Difficulty:-Loss-and-Accuracy-per-Dataset--VmlldzoxODQwOTU1Mw==) | Train loss thấp hơn trên 4/5 dataset và ít dao động hơn |
 
+#### E1. Tương quan Spearman trên dữ liệu thật
 
-Hình cho poster: `tools/plot/plot_score_poster.py` (ghi vào `outputs/poster_score/`).
+Độ khó tham chiếu của một mẫu là trung bình `1 − p(y|x)` của các mạng No Curriculum **không học mẫu đó** (30 seed). Chỉ dataset có balanced accuracy test từ 90% trở lên được đưa vào kết luận.
+
+| Dataset (số mẫu) | DDCL Point | DDCL Density |
+|---|--:|--:|
+| banknote (1372) | 0,23 | 0,11 |
+| breast cancer (569) | 0,07 | 0,07 |
+| cancer (457) | 0,34 | 0,24 |
+| clean1 (476) | 0,03 | −0,03 |
+| new thyroid (215) | 0,12 | 0,02 |
+
+Cả hai điểm DDCL có khoảng tin cậy 95% (bootstrap trên mẫu) chứa 0 trên breast cancer, clean1 và new thyroid. Trên cả 5 dataset, Spearman không vượt quá 0,34.
+
+**Phạm vi của bằng chứng:**
+
+- Không biết p(y|x) thật trên dữ liệu thật; độ khó tham chiếu là ước lượng từ chính họ mô hình đang huấn luyện.
+- Banknote gần như được phân loại hoàn hảo, không mẫu nào có độ khó trên 0,5.
+- Haberman, Liver và Pima bị loại vì balanced accuracy chỉ 54–67%; trên Haberman và Liver, log loss của mạng (0,95 và 1,15) còn tệ hơn đoán theo tỷ lệ lớp (0,58 và 0,68). Đây chính là kiểu bảng nhỏ, nhiều nhiễu, nên **các kết luận trên chưa được chứng minh cho vùng đó**.
+
+#### E2. Học theo thứ tự độ khó phản hồi từ mô hình
+
+Độ khó của mỗi mẫu train là trung bình `1 − p(nhãn đúng)` từ các mạng No Curriculum không học mẫu đó (10 fold phân tầng chỉ trong tập train, lặp 3 lần). Mẫu được học từ dễ đến khó. SMOTE và SPL tắt, thứ tự batch cố định; No Curriculum ở đây giữ mẫu xếp liền theo lớp.
+
+Mỗi ô: train loss trung bình ở epoch 150–200 / test accuracy (%), trung bình 30 seed.
+
+| Dataset | No Curriculum | DDCL Point | DDCL Density | Độ khó từ mô hình |
+|---|--:|--:|--:|--:|
+| banknote | **0,00025** / 99,90 | 0,00029 / 99,90 | 0,00036 / 99,90 | 0,00036 / 99,90 |
+| breast cancer | 0,0015 / 96,73 | 0,0016 / 96,37 | 0,0016 / 96,55 | **0,0012** / 96,73 |
+| cancer | 0,00008 / 95,72 | 0,00009 / 95,65 | 0,00007 / 95,87 | **0,00005** / 95,58 |
+| clean1 | 0,039 / 92,22 | 0,014 / 92,01 | 0,0046 / 92,01 | **0,0010** / 92,71 |
+| new thyroid | 0,018 / 94,39 | 0,012 / 95,15 | 0,011 / 94,70 | **0,0077** / 94,70 |
+
+- Thứ tự từ mô hình cho train loss cuối thấp nhất trên 4/5 dataset. Trên clean1, thứ tự này gần như không trùng với thứ tự DDCL (Spearman trung bình 0,08 với DDCL Point, −0,01 với DDCL Density).
+- Lợi ích tối ưu **không chuyển thành tổng quát hóa**: trong 15 so sánh theo cặp seed về test accuracy với ba thứ tự còn lại, chỉ một khoảng tin cậy 95% không chứa 0 (breast cancer, hơn DDCL Point 0,35 điểm, p = 0,023, chưa hiệu chỉnh so sánh bội).
+- Trên clean1, so với No Curriculum có xáo mỗi epoch, thứ tự từ mô hình còn có test loss cao hơn 0,09 (p = 0,031 sau hiệu chỉnh Holm).
+- Độ khó từ mô hình cũng nhiễu: trên clean1, tương quan Pearson giữa hai lần ước lượng độc lập chỉ khoảng 0,64. Chi phí là 30 mạng phụ cho mỗi seed.
+
+#### Hướng nghiên cứu tiếp
+
+Bài toán DDCL nhắm tới là bảng nhỏ, nhiều nhiễu, nơi ước lượng mật độ nhiều chiều khó tin cậy và mô hình phụ dễ học theo nhiễu. Vì vậy độ khó từ mô hình ở trên chỉ đóng vai trò **công cụ chẩn đoán**, chưa phải lời giải thay thế. Điểm mới cần giữ được chi phí thấp của DDCL, đồng thời đưa thông tin của lớp khác vào.
+
+Trong tương lai, cần nghiên cứu các phương pháp đánh giá độ khó có khả năng khai thác thông tin liên lớp, đồng thời duy trì tính đơn giản và chi phí tính toán thấp của DDCL. Bên cạnh đó, cần xem xét các cơ chế kết hợp thông tin hình học với độ khó ước lượng từ mô hình một cách có kiểm soát, nhằm tăng độ tin cậy và khả năng thích ứng với dữ liệu nhỏ, nhiều nhiễu. Các hướng tiếp cận này cần được kiểm chứng thực nghiệm để đánh giá hiệu quả đối với chất lượng phân loại.
 
 ---
 

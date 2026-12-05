@@ -325,7 +325,7 @@ $$|S| \le \frac{\sigma_r\sqrt{q(1-q)}}{\rho(1-\rho)} \le \frac{\sigma_r}{2\rho(1
 
 | # | Thí nghiệm | Script sinh ra | W&B | Run cho thấy điều gì |
 |--:|---|---|---|---|
-| F1 | Nhiễu NCAR 0, 10, 20, 30% trên `cancer`, `banknote`, `pima`, `haberman`, `liver`; 3 thứ tự (ngẫu nhiên, SP-DDCL-Density, SP-DDCL-Point) và đối chứng oracle (đẩy mọi mẫu bị lật xuống cuối; không chạy ở 0%) × 30 seed (2.250 run) | `tools/experiment/lambda_filter_run.py` với `configs/empirical/empirical_lambda_filter.yaml`; trần và S: `tools/analysis/lambda_filter_bound.py`; hình: `tools/plot/plot_lambda_selectivity.py`; report: `tools/report/wandb_lambda_filter_report.py` | [Batch-Level Self-Paced Filtering Limits Noise Selectivity](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Batch-Level-Self-Paced-Filtering-Limits-Noise-Selectivity--VmlldzoxODQxMTA4Mw==) (tag `lambda_filter`) | Thứ tự ngẫu nhiên gần như không lọc được; DDCL chỉ gom nhiễu ở một số tập; oracle nâng S rõ rệt trên 4/5 tập nhưng `liver` vẫn gần 0. |
+| F1 | Nhiễu NCAR 0, 10, 20, 30% trên `cancer`, `banknote`, `pima`, `haberman`, `liver`; 3 thứ tự (ngẫu nhiên, SP-DDCL-Density, SP-DDCL-Point) và đối chứng oracle (đẩy mọi mẫu bị lật xuống cuối; không chạy ở 0%) × 30 seed (2.250 run) | `tools/experiment/lambda_filter_run.py` với `configs/empirical/empirical_lambda_filter.yaml`; trần và S: `tools/analysis/lambda_filter_bound.py`; hình: `tools/plot/plot_lambda_selectivity.py`; report: `tools/report/wandb_lambda_filter_report.py` | [Batch-Level Self-Paced Filtering Limits Noise Selectivity](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Batch-Level-Self-Paced-Filtering-Limits-Noise-Selectivity--VmlldzoxODQxMTA4Mw==) | Thứ tự ngẫu nhiên gần như không lọc được; DDCL chỉ gom nhiễu ở một số tập; |
 
 Nhiễu 20%, trung bình 30 seed. Trần ở dạng chặt (dùng q đo được), tính ở từng epoch chấm điểm rồi lấy trung bình; không run nào vượt trần.
 
@@ -350,7 +350,7 @@ Nhiễu 20%, trung bình 30 seed. Trần ở dạng chặt (dùng q đo được
 
 Chọn theo từng mẫu thay vì từng batch, ví dụ giữ một phân vị loss nhỏ nhất trong mỗi lớp. Cách này không còn bị trần $\sigma_r$, nhưng vẫn cần loss tách được mẫu nhiễu. Hướng này chưa được thử nghiệm.
 
-### 4.3. Hạn chế bổ sung: bước Self-Paced xóa thứ tự DDCL và ngưỡng $\lambda$ chưa hiệu chỉnh
+### 4.3. Hạn chế 3: bước Self-Paced xóa thứ tự DDCL và ngưỡng $\lambda$ chưa hiệu chỉnh
 
 #### Lập luận
 

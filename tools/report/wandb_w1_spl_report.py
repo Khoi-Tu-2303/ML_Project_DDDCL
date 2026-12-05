@@ -191,7 +191,7 @@ def main() -> int:
     ap.add_argument("--entity", default=None)
     ap.add_argument("--out-dir", type=Path, default=ROOT / "outputs" / "w1_spl_critique")
     ap.add_argument("--upload-runs", action="store_true", help="Upload per-run records before creating the report.")
-    ap.add_argument("--upload-experiments", nargs="+", default=["tn1", "tn2", "tn3", "tn4a", "tn4b"])
+    ap.add_argument("--upload-experiments", nargs="+", default=["tn1", "tn1b", "tn2", "tn3", "tn4a", "tn4b"])
     ap.add_argument("--title", default=TITLE)
     ap.add_argument("--update-url", default=None)
     ap.add_argument("--dry-run", action="store_true")
@@ -201,7 +201,7 @@ def main() -> int:
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     fig_dir = args.out_dir / "figures"
 
-    for key in ("R1", "R2", "R3_TN3", "R3_TN4a", "R3_TN4b"):
+    for key in ("R1", "R1b", "R2", "R3_TN3", "R3_TN4a", "R3_TN4b"):
         if key in summary:
             print(f"\n=== {key} ===")
             print(pd.DataFrame(summary[key]).to_string(index=False))
@@ -246,7 +246,7 @@ def main() -> int:
         resume="allow",
     ) as run:
         log_payload: dict = {}
-        for key in ("R1", "R2", "R3_TN3", "R3_TN4a", "R3_TN4b"):
+        for key in ("R1", "R1b", "R2", "R3_TN3", "R3_TN4a", "R3_TN4b"):
             if key in summary and summary[key]:
                 df = pd.DataFrame(summary[key])
                 log_payload[f"w1_{key.lower()}"] = wandb.Table(dataframe=df)
@@ -281,6 +281,9 @@ def main() -> int:
             "TN1: Order invariance on Pima, Haberman and Banknote across fixed thresholds 0.2 to 1.0 and the "
             "scheduled threshold 0.4 to 0.6. Conditions B and C reverse or shuffle batch order while keeping "
             "batch contents fixed; D re-partitions samples at random; E1 and E2 remove sorting by loss.",
+            "TN1b: Rank divergence after 10-epoch warm-up on Pima, Haberman, Banknote, Clean1 and New-Thyroid "
+            "for DDCL-Density and DDCL-Point, measuring Spearman correlation and pairwise inversion rate between "
+            "true Static DDCL batch order and SPL loss-sorted order on the easy set E.",
             "TN2: Downstream test accuracy, macro-F1 and optimizer steps for A, D, E1 and E2 over 30 seeds "
             "on Pima and Haberman with shared splits and post-warmup checkpoints.",
             "TN3: Synthetic 20-dimensional binary classification with symmetric label noise rho from 0.0 to 0.4, "
@@ -310,6 +313,32 @@ def main() -> int:
                 wr.BarPlot(
                     title="TN1 mean accepted batch ratio",
                     metrics=["mean_accepted_ratio"],
+                    orientation="v",
+                    groupby_aggfunc="mean",
+                    layout=wr.Layout(x=12, y=0, w=12, h=8),
+                ),
+            ],
+        ),
+        wr.H2(text="TN1b: Easy-batch order divergence after 10-epoch warm-up"),
+        wr.P(
+            text="After 10 warm-up epochs in true Static DDCL order, Algorithm 2 filters easy batches with loss "
+            "below lambda and re-sorts them by ascending batch loss. This section measures how far that "
+            "loss-sorted order diverges from true Static DDCL order across five real datasets and both DDCL strategies."
+        ),
+        wr.WeaveBlockSummaryTable(entity=entity, project=args.project, table_name="w1_r1b"),
+        wr.PanelGrid(
+            runsets=[rs("TN1b runs", "TN1b", groupby=["config.dataset_id", "config.strategy"])],
+            panels=[
+                wr.BarPlot(
+                    title="TN1b mean Spearman correlation on easy set E after 10-epoch warm-up",
+                    metrics=["mean_spearman_E"],
+                    orientation="v",
+                    groupby_aggfunc="mean",
+                    layout=wr.Layout(x=0, y=0, w=12, h=8),
+                ),
+                wr.BarPlot(
+                    title="TN1b mean pairwise inversion rate on easy set E",
+                    metrics=["mean_inversion_rate_E"],
                     orientation="v",
                     groupby_aggfunc="mean",
                     layout=wr.Layout(x=12, y=0, w=12, h=8),

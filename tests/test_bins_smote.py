@@ -265,6 +265,24 @@ def test_density_bin_order_is_the_same_with_and_without_smote(monkeypatch):
     assert real_order == without_smote.ordered_train_ids
 
 
+def test_oversampling_does_not_change_the_order_of_the_density_bins():
+    rng = np.random.RandomState(0)
+    X = np.vstack([rng.randn(120, 3), rng.randn(60, 3) + 3]).astype(np.float32)
+    y = np.array([0] * 120 + [1] * 60)
+    ids = [f"r{i}" for i in range(len(y))]
+
+    def run(smote):
+        curr, _, _, out_ids = R.prepare_curriculum_for_run(X, X, y, ids, "toy", "ddcl_density", 0, smote_settings=smote)
+        bins_in_order = list(dict.fromkeys(curr.group_ids[i] for i in curr.ordered_train_ids))
+        return bins_in_order, curr, out_ids
+
+    plain_bins, plain, _ = run(None)
+    smote_bins, over, out_ids = run(SmoteSettings())
+    assert len(out_ids) > len(ids)                                          # oversampling did add rows
+    assert smote_bins == plain_bins
+    assert [i for i in over.ordered_train_ids if not i.startswith("synth_")] == plain.ordered_train_ids
+
+
 def test_report_lists_before_and_after_and_the_settings():
     res = resample_curriculum_bins(**_toy({0: {0: 20, 1: 10}}), settings=SmoteSettings(classes="lowest"))
     detail = res.resampling_report["bin_details"][0]

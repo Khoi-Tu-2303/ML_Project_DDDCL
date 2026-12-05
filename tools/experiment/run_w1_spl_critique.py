@@ -36,6 +36,7 @@ from dddcl.training.pace import update_lambda  # noqa: E402
 from w1_spl_core import (  # noqa: E402
     bayes_noise_reference,
     build_condition_batches,
+    compute_batch_order_divergence,
     create_f64_mlp,
     evaluate_batch_losses_f64,
     evaluate_full_f64,
@@ -51,6 +52,12 @@ from w1_spl_core import (  # noqa: E402
     snapshot_training_state,
     train_one_standard_epoch,
 )
+
+
+def _clean_float(val: float | None) -> float | None:
+    if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
+        return None
+    return float(val)
 
 
 def _lambda_for_epoch(lambda_spec: Any, epoch_idx: int, common_cfg: dict[str, Any]) -> float:
@@ -770,6 +777,203 @@ def _worker_tn4_k(args: tuple[int, dict[str, Any], str]) -> tuple[list[dict[str,
     return rows_a, rows_b, meta
 
 
+def _worker_tn1b_seed(args: tuple[str, str, int, dict[str, Any], str]) -> list[dict[str, Any]]:
+    """TN1b: Measure rank divergence between true DDCL batch order and SPL loss-sorted order after 10-epoch warm-up."""
+    ds, strategy, seed, cfg, out_dir_s = args
+    out_dir = Path(out_dir_s)
+    t_cfg = cfg["tn1b"]
+    common = cfg["common"]
+    data_cfg = ROOT / cfg["data_config"]
+    splits_dir = out_dir / "splits"
+    records_dir = out_dir / "run_records" / "tn1b"
+
+    expected = [
+        (str(lam), f"TN1b-{ds}-{strategy}-lam{lam}-s{seed}")
+        for lam in t_cfg["lambdas"]
+    ]
+    if all((records_dir / f"{rid}.json").is_file() for _, rid in expected):
+        cached: list[dict[str, Any]] = []
+        for lam_label, rid in expected:
+            rec = json.loads((records_dir / f"{rid}.json").read_text(encoding="utf-8"))
+            cached.append({"dataset": ds, "strategy": strategy, "seed": seed, "lambda_spec": lam_label, **rec["summary"], "run_id": rid})
+        return cached
+
+    batch_size = int(common["batch_size"])
+    lr = float(common["learning_rate"])
+    wd = float(common["weight_decay"])
+    warmup_epochs = int(t_cfg["warmup_epochs"])
+    eval_epochs = int(t_cfg["eval_epochs"])
+    empty_policy = str(t_cfg["empty_easy_policy"])
+
+    processed, base_batches, num_classes = prepare_real_ddcl_problem(
+        dataset_id=ds,
+        seed=seed,
+        data_config_path=data_cfg,
+        split_cfg=t_cfg["split"],
+        bins_cfg=t_cfg["bins"],
+        strategy=strategy,
+        batch_size=batch_size,
+        splits_dir=splits_dir,
+    )
+    rev_batches = list(reversed(base_batches))
+
+    set_full_determinism(seed)
+    base_model = create_f64_mlp(
+        input_dim=processed.X_train_scaled.shape[1],
+        num_classes=num_classes,
+        hidden_dims=t_cfg["hidden_dims"],
+        activation=str(t_cfg["activation"]),
+        seed=seed,
+    )
+    base_opt = optim.Adam(base_model.parameters(), lr=lr, weight_decay=wd)
+    for _ in range(warmup_epochs):
+        train_one_standard_epoch(base_model, base_opt, base_batches)
+    warmup_snap = snapshot_training_state(base_model, base_opt)
+
+    rows: list[dict[str, Any]] = []
+    for lam_spec in t_cfg["lambdas"]:
+        lam_label = str(lam_spec)
+        set_full_determinism(seed)
+        model_a = create_f64_mlp(
+            input_dim=processed.X_train_scaled.shape[1],
+            num_classes=num_classes,
+            hidden_dims=t_cfg["hidden_dims"],
+            activation=str(t_cfg["activation"]),
+            seed=seed,
+        )
+        opt_a = optim.Adam(model_a.parameters(), lr=lr, weight_decay=wd)
+        restore_training_state(model_a, opt_a, warmup_snap)
+
+        set_full_determinism(seed)
+        model_b = create_f64_mlp(
+            input_dim=processed.X_train_scaled.shape[1],
+            num_classes=num_classes,
+            hidden_dims=t_cfg["hidden_dims"],
+            activation=str(t_cfg["activation"]),
+            seed=seed,
+        )
+        opt_b = optim.Adam(model_b.parameters(), lr=lr, weight_decay=wd)
+        restore_training_state(model_b, opt_b, warmup_snap)
+
+        history: list[dict[str, Any]] = []
+        max_diff_b = 0.0
+        acc_ratios: list[float] = []
+        sp_e_list: list[float] = []
+        kt_e_list: list[float] = []
+        inv_e_list: list[float] = []
+        sh_e_list: list[float] = []
+        sp_all_list: list[float] = []
+        inv_all_list: list[float] = []
+
+        ep0_metrics: dict[str, Any] = {}
+
+        for ep in range(eval_epochs):
+            lam_val = _lambda_for_epoch(lam_spec, ep, common)
+            losses = evaluate_batch_losses_f64(model_a, base_batches)
+
+            all_items = sorted(
+                [(lb, b.batch_id, b.ddcl_rank) for b, lb in zip(base_batches, losses)],
+                key=lambda x: (x[0], x[1]),
+            )
+            easy_items = sorted(
+                [(lb, b.batch_id, b.ddcl_rank) for b, lb in zip(base_batches, losses) if lb < lam_val],
+                key=lambda x: (x[0], x[1]),
+            )
+
+            div_all = compute_batch_order_divergence([x[2] for x in all_items])
+            div_e = compute_batch_order_divergence([x[2] for x in easy_items])
+
+            res_a = run_alg2_epoch(
+                model_a, opt_a, base_batches, lambda_val=lam_val, epoch=ep,
+                sort_batches=True, empty_easy_policy=empty_policy,
+            )
+            run_alg2_epoch(
+                model_b, opt_b, rev_batches, lambda_val=lam_val, epoch=ep,
+                sort_batches=True, empty_easy_policy=empty_policy,
+            )
+            diff_b = max_weight_diff(model_a.state_dict(), model_b.state_dict())
+            if diff_b > max_diff_b:
+                max_diff_b = diff_b
+
+            n_total_b = len(base_batches)
+            acc_ratio = res_a.n_easy / max(1, n_total_b)
+            acc_ratios.append(acc_ratio)
+            if not math.isnan(div_e["spearman_rho"]):
+                sp_e_list.append(div_e["spearman_rho"])
+                kt_e_list.append(div_e["kendall_tau"])
+                inv_e_list.append(div_e["inversion_rate"])
+                sh_e_list.append(div_e["mean_abs_rank_shift"])
+            if not math.isnan(div_all["spearman_rho"]):
+                sp_all_list.append(div_all["spearman_rho"])
+                inv_all_list.append(div_all["inversion_rate"])
+
+            if ep == 0:
+                ep0_metrics = {
+                    "ep0_accepted_ratio": float(acc_ratio),
+                    "ep0_n_easy": int(res_a.n_easy),
+                    "ep0_n_total": int(n_total_b),
+                    "ep0_spearman_E": _clean_float(div_e["spearman_rho"]),
+                    "ep0_kendall_E": _clean_float(div_e["kendall_tau"]),
+                    "ep0_inversion_rate_E": _clean_float(div_e["inversion_rate"]),
+                    "ep0_rank_shift_E": _clean_float(div_e["mean_abs_rank_shift"]),
+                    "ep0_spearman_all": _clean_float(div_all["spearman_rho"]),
+                    "ep0_inversion_rate_all": _clean_float(div_all["inversion_rate"]),
+                }
+
+            h_row: dict[str, Any] = {
+                "epoch": warmup_epochs + ep,
+                "eval_epoch": ep,
+                "lambda": lam_val,
+                "accepted_ratio": acc_ratio,
+                "n_easy": res_a.n_easy,
+                "weight_diff_B_vs_A": diff_b,
+            }
+            if not math.isnan(div_e["spearman_rho"]):
+                h_row["spearman_E"] = div_e["spearman_rho"]
+                h_row["kendall_E"] = div_e["kendall_tau"]
+                h_row["inversion_rate_E"] = div_e["inversion_rate"]
+                h_row["rank_shift_E"] = div_e["mean_abs_rank_shift"]
+            if not math.isnan(div_all["spearman_rho"]):
+                h_row["spearman_all"] = div_all["spearman_rho"]
+                h_row["inversion_rate_all"] = div_all["inversion_rate"]
+            history.append(h_row)
+
+        summary_row = {
+            **ep0_metrics,
+            "mean_accepted_ratio": float(np.mean(acc_ratios)),
+            "mean_spearman_E": _clean_float(float(np.mean(sp_e_list)) if sp_e_list else float("nan")),
+            "mean_kendall_E": _clean_float(float(np.mean(kt_e_list)) if kt_e_list else float("nan")),
+            "mean_inversion_rate_E": _clean_float(float(np.mean(inv_e_list)) if inv_e_list else float("nan")),
+            "mean_rank_shift_E": _clean_float(float(np.mean(sh_e_list)) if sh_e_list else float("nan")),
+            "mean_spearman_all": _clean_float(float(np.mean(sp_all_list)) if sp_all_list else float("nan")),
+            "mean_inversion_rate_all": _clean_float(float(np.mean(inv_all_list)) if inv_all_list else float("nan")),
+            "max_weight_diff_B_vs_A": float(max_diff_b),
+            "valid_epochs_E": int(len(sp_e_list)),
+        }
+
+        run_id = f"TN1b-{ds}-{strategy}-lam{lam_label}-s{seed}"
+        _save_run_record(records_dir, run_id, {
+            "run_id": run_id,
+            "tags": list(cfg["tracking"]["tags"]),
+            "config": {
+                "experiment": "TN1b",
+                "dataset_id": ds,
+                "strategy": strategy,
+                "lambda_spec": lam_label,
+                "seed": seed,
+                "warmup_epochs": warmup_epochs,
+                "eval_epochs": eval_epochs,
+                "batch_size": batch_size,
+                "dtype": common["dtype"],
+            },
+            "summary": summary_row,
+            "history": history,
+        })
+        rows.append({"dataset": ds, "strategy": strategy, "seed": seed, "lambda_spec": lam_label, **summary_row, "run_id": run_id})
+
+    return rows
+
+
 def build_summary_tables(out_dir: Path, cfg: dict[str, Any]) -> dict[str, Any]:
     """Aggregate CSV outputs into structured R1, R2, R3 summary tables and verdicts."""
     tol = float(cfg["decision_criteria"]["weight_match_tol"])
@@ -809,6 +1013,37 @@ def build_summary_tables(out_dir: Path, cfg: dict[str, Any]) -> dict[str, Any]:
                 "invariance_confirmed": invariance_ok,
             })
         summary["R1"] = r1_rows
+
+    tn1b_path = out_dir / "tn1b_results.csv"
+    if tn1b_path.is_file():
+        df1b = pd.read_csv(tn1b_path)
+        r1b_rows = []
+        for (ds, strat, lam), g in df1b.groupby(["dataset", "strategy", "lambda_spec"], sort=False):
+            ep0_sp = g["ep0_spearman_E"].dropna()
+            ep0_inv = g["ep0_inversion_rate_E"].dropna()
+            m_sp = g["mean_spearman_E"].dropna()
+            m_kt = g["mean_kendall_E"].dropna()
+            m_inv = g["mean_inversion_rate_E"].dropna()
+            m_sh = g["mean_rank_shift_E"].dropna()
+            m_sp_all = g["mean_spearman_all"].dropna()
+            r1b_rows.append({
+                "dataset": str(ds),
+                "strategy": str(strat),
+                "lambda_spec": str(lam),
+                "valid_seeds_ep0": int(len(ep0_sp)),
+                "valid_seeds_mean": int(len(m_sp)),
+                "ep0_accept_pct": round(100.0 * float(g["ep0_accepted_ratio"].mean()), 2),
+                "ep0_spearman_E": round(float(ep0_sp.mean()), 4) if len(ep0_sp) else None,
+                "ep0_inversion_E_pct": round(100.0 * float(ep0_inv.mean()), 2) if len(ep0_inv) else None,
+                "mean_accept_pct": round(100.0 * float(g["mean_accepted_ratio"].mean()), 2),
+                "mean_spearman_E": round(float(m_sp.mean()), 4) if len(m_sp) else None,
+                "mean_kendall_E": round(float(m_kt.mean()), 4) if len(m_kt) else None,
+                "mean_inversion_E_pct": round(100.0 * float(m_inv.mean()), 2) if len(m_inv) else None,
+                "mean_rank_shift_E": round(float(m_sh.mean()), 4) if len(m_sh) else None,
+                "mean_spearman_all": round(float(m_sp_all.mean()), 4) if len(m_sp_all) else None,
+                "max_delta_B_A": float(g["max_weight_diff_B_vs_A"].max()),
+            })
+        summary["R1b"] = r1b_rows
 
     tn2_path = out_dir / "tn2_results.csv"
     if tn2_path.is_file():
@@ -931,8 +1166,8 @@ def build_summary_tables(out_dir: Path, cfg: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Run W1 Self-Paced Learning Critique experiments (TN1-TN4).")
     ap.add_argument("--config", type=Path, default=ROOT / "configs" / "w1_spl_critique.yaml")
-    ap.add_argument("--experiments", nargs="+", default=["tn1", "tn2", "tn3", "tn4"],
-                    choices=["tn1", "tn2", "tn3", "tn4"])
+    ap.add_argument("--experiments", nargs="+", default=["tn1", "tn1b", "tn2", "tn3", "tn4"],
+                    choices=["tn1", "tn1b", "tn2", "tn3", "tn4"])
     ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -942,6 +1177,7 @@ def main() -> int:
 
     counts = {
         "tn1": len(cfg["tn1"]["datasets"]) * len(cfg["tn1"]["lambdas"]) * len(cfg["tn1"]["conditions"]) * len(cfg["tn1"]["seeds"]),
+        "tn1b": len(cfg["tn1b"]["datasets"]) * len(cfg["tn1b"]["strategies"]) * len(cfg["tn1b"]["lambdas"]) * len(cfg["tn1b"]["seeds"]),
         "tn2": len(cfg["tn2"]["datasets"]) * len(cfg["tn2"]["conditions"]) * len(cfg["tn2"]["seeds"]),
         "tn3": len(cfg["tn3"]["rhos"]) * len(cfg["tn3"]["seeds"]),
         "tn4": len(cfg["tn4"]["k_values"]) * (1 + len(cfg["tn4"]["tn4b_policies"])) * len(cfg["tn4"]["seeds"]),
@@ -973,6 +1209,28 @@ def main() -> int:
         df1 = pd.DataFrame(all_rows)
         df1.to_csv(out_dir / "tn1_results.csv", index=False)
         print(f"[+] TN1 complete: {len(df1)} runs in {time.time() - ts:.1f}s", flush=True)
+
+    if "tn1b" in args.experiments:
+        ts = time.time()
+        print("[*] Running TN1b (10-epoch warm-up DDCL vs SPL rank divergence)...", flush=True)
+        jobs_1b = [
+            (ds, strat, seed, cfg, str(out_dir))
+            for ds in cfg["tn1b"]["datasets"]
+            for strat in cfg["tn1b"]["strategies"]
+            for seed in cfg["tn1b"]["seeds"]
+        ]
+        all_rows = []
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            done = 0
+            futs = [ex.submit(_worker_tn1b_seed, j) for j in jobs_1b]
+            for fut in as_completed(futs):
+                all_rows.extend(fut.result())
+                done += 1
+                if done % 20 == 0 or done == len(jobs_1b):
+                    print(f"    TN1b progress: {done}/{len(jobs_1b)} dataset-strategy-seeds ({time.time() - ts:.1f}s)", flush=True)
+        df1b = pd.DataFrame(all_rows).sort_values(["dataset", "strategy", "lambda_spec", "seed"]).reset_index(drop=True)
+        df1b.to_csv(out_dir / "tn1b_results.csv", index=False)
+        print(f"[+] TN1b complete: {len(df1b)} runs in {time.time() - ts:.1f}s", flush=True)
 
     if "tn2" in args.experiments:
         ts = time.time()
@@ -1030,7 +1288,7 @@ def main() -> int:
 
     summary = build_summary_tables(out_dir, cfg)
     print(f"[+] All requested experiments finished in {time.time() - t0:.1f}s", flush=True)
-    for key in ("R1", "R2", "R3_TN3", "R3_TN4a", "R3_TN4b"):
+    for key in ("R1", "R1b", "R2", "R3_TN3", "R3_TN4a", "R3_TN4b"):
         if key in summary:
             print(f"\n=== {key} ===", flush=True)
             print(pd.DataFrame(summary[key]).to_string(index=False), flush=True)

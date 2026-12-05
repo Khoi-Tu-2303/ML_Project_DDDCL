@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools" / "experiment"))
 from w1_spl_core import (  # noqa: E402
     bayes_noise_reference,
     build_condition_batches,
+    compute_batch_order_divergence,
     create_f64_mlp,
     evaluate_batch_losses_f64,
     generate_tn3_dataset,
@@ -129,6 +130,26 @@ def test_synthetic_generators_are_deterministic_and_balanced():
         assert X_ev.shape == (4680, 20)
         counts = np.bincount(y_tr, minlength=k)
         assert np.all(counts == 2340 // k)
+
+
+def test_batch_order_divergence_metrics():
+    same = compute_batch_order_divergence([0, 2, 5, 9])
+    assert same["spearman_rho"] == pytest.approx(1.0)
+    assert same["kendall_tau"] == pytest.approx(1.0)
+    assert same["inversion_rate"] == pytest.approx(0.0)
+    assert same["mean_abs_rank_shift"] == pytest.approx(0.0)
+
+    rev = compute_batch_order_divergence([9, 5, 2, 0])
+    assert rev["spearman_rho"] == pytest.approx(-1.0)
+    assert rev["kendall_tau"] == pytest.approx(-1.0)
+    assert rev["inversion_rate"] == pytest.approx(1.0)
+
+    one_swap = compute_batch_order_divergence([0, 2, 1, 3])
+    assert one_swap["inversion_rate"] == pytest.approx(1.0 / 6.0)
+
+    tiny = compute_batch_order_divergence([3])
+    assert math.isnan(tiny["spearman_rho"])
+    assert math.isnan(tiny["inversion_rate"])
 
 
 def test_uniform_head_mlp_initial_loss_scales_with_ln_k():

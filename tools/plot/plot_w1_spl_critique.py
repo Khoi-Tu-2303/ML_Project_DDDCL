@@ -24,6 +24,8 @@ DATASET_LABELS = {
     "pima": "Pima Indians Diabetes",
     "haberman": "Haberman's Survival",
     "banknote": "Banknote",
+    "clean1": "Clean1",
+    "new_thyroid": "New-Thyroid",
 }
 
 
@@ -209,6 +211,73 @@ def plot_f4(summary: dict, fig_dir: Path) -> Path | None:
     return out
 
 
+def plot_f5(summary: dict, fig_dir: Path) -> Path | None:
+    """F5: Post-warmup (10 epochs) rank divergence between true DDCL order and SPL loss-sorted order on E."""
+    rows = summary.get("R1b", [])
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.4), constrained_layout=True)
+
+    # Left: Spearman rho on easy set E right after 10-epoch warm-up (lambda = schedule)
+    sub = df[df["lambda_spec"] == "schedule"].copy()
+    datasets = list(sub["dataset"].unique())
+    xs = np.arange(len(datasets))
+    short_labels = [DATASET_LABELS.get(d, d).replace(" Indians Diabetes", "").replace("'s Survival", "") for d in datasets]
+    w = 0.36
+
+    ax = axes[0]
+    dens = sub[sub["strategy"] == "ddcl_density"].set_index("dataset")
+    pts = sub[sub["strategy"] == "ddcl_point"].set_index("dataset")
+    v_dens = [float(dens.loc[d, "mean_spearman_E"]) if d in dens.index and pd.notna(dens.loc[d, "mean_spearman_E"]) else 0.0 for d in datasets]
+    v_pts = [float(pts.loc[d, "mean_spearman_E"]) if d in pts.index and pd.notna(pts.loc[d, "mean_spearman_E"]) else 0.0 for d in datasets]
+
+    b1 = ax.bar(xs - w / 2, v_dens, width=w, color=TEAL, label="DDCL-Density")
+    b2 = ax.bar(xs + w / 2, v_pts, width=w, color=ORANGE, label="DDCL-Point")
+    ax.axhline(1.0, color=BLUE, ls="--", lw=1.2, label="Giữ nguyên DDCL (ρ = 1)")
+    ax.axhline(0.0, color=SLATE, ls=":", lw=1.2, label="Không tương quan (ρ = 0)")
+    for b, val in zip(b1, v_dens):
+        va = "bottom" if val >= 0 else "top"
+        dy = 0.03 if val >= 0 else -0.035
+        ax.text(b.get_x() + b.get_width() / 2, val + dy, f"{val:.2f}", ha="center", va=va, fontsize=8)
+    for b, val in zip(b2, v_pts):
+        va = "bottom" if val >= 0 else "top"
+        dy = 0.03 if val >= 0 else -0.035
+        ax.text(b.get_x() + b.get_width() / 2, val + dy, f"{val:.2f}", ha="center", va=va, fontsize=8)
+    ax.set_xticks(xs, short_labels)
+    ax.set_ylim(-0.68, 1.32)
+    ax.set_ylabel("Tương quan hạng Spearman ρ trên tập dễ E", fontsize=10.5)
+    ax.set_title("Tương quan thứ tự SPL vs DDCL gốc (λ schedule)", fontsize=11, fontweight="bold")
+    _style_ax(ax)
+    ax.legend(frameon=False, fontsize=8, loc="upper center", ncol=2)
+
+    # Right: Pairwise inversion rate (%) on E across lambdas for ddcl_density
+    ax = axes[1]
+    dens_all = df[df["strategy"] == "ddcl_density"]
+    lam_order = ["0.4", "0.6", "0.8", "1.0", "schedule"]
+    palette = [TEAL, ORANGE, BLUE, CRIMSON, SLATE]
+    for ds, color in zip(datasets, palette):
+        g = dens_all[dens_all["dataset"] == ds].set_index("lambda_spec")
+        ys = [float(g.loc[l, "mean_inversion_E_pct"]) if l in g.index and pd.notna(g.loc[l, "mean_inversion_E_pct"]) else np.nan for l in lam_order]
+        lbl = DATASET_LABELS.get(ds, ds).replace(" Indians Diabetes", "").replace("'s Survival", "")
+        ax.plot(np.arange(len(lam_order)), ys, "o-", color=color, lw=2.0, ms=6, label=lbl)
+
+    ax.axhline(50.0, color=CRIMSON, ls="--", lw=1.2, label="Xáo ngẫu nhiên (50%)")
+    ax.set_xticks(np.arange(len(lam_order)), lam_order)
+    ax.set_ylim(-2, 75)
+    ax.set_xlabel("Ngưỡng λ", fontsize=10.5)
+    ax.set_ylabel("Tỉ lệ cặp batch bị đảo thứ tự (%)", fontsize=10.5)
+    ax.set_title("Tỉ lệ đảo cặp trong tập dễ E (DDCL-Density)", fontsize=11, fontweight="bold")
+    _style_ax(ax)
+    ax.legend(frameon=False, fontsize=8, loc="lower right", ncol=2)
+
+    fig.suptitle("F5 (TN1b): Sau 10 epoch warm-up, thứ tự tập dễ E theo loss lệch mạnh khỏi DDCL gốc", fontsize=11.5, fontweight="bold")
+    out = fig_dir / "F5_warmup10_order_divergence.png"
+    fig.savefig(out, dpi=300)
+    plt.close(fig)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate F1-F4 figures for W1 SPL Critique.")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "outputs" / "w1_spl_critique")
@@ -220,7 +289,7 @@ def main() -> int:
 
     created: list[Path] = []
     created.extend(plot_f1(summary, fig_dir))
-    for fn in (plot_f2, plot_f3, plot_f4):
+    for fn in (plot_f2, plot_f3, plot_f4, plot_f5):
         p = fn(summary, fig_dir)
         if p is not None:
             created.append(p)

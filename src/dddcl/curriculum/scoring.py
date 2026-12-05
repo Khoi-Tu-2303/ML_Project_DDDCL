@@ -83,14 +83,16 @@ def _order_density(
 ) -> Tuple[List[str], Dict[str, float]]:
     """Order pooled bins by descending sample count, breaking ties by lower bin index.
 
-    default: count real samples only. Within each bin, order all samples by ascending normalized
-    distance, breaking ties by sample ID.
-    author: count all samples, including SMOTE rows. Within each bin, group by class and use file order
-    within each class (see `_author_sort_key`).
+    default: the count of a bin is its number of real samples (`is_synthetic` False), so oversampling does not move
+             a bin forward. Inside a bin, all samples are ordered by normalized distance ascending (ties: sample ID).
+    author:  the count of a bin includes the synthetic samples, as the authors sort their bins after SMOTE.
+             Inside a bin, the authors' class-grouped order (see `_author_sort_key`): the classes one after the
+             other, rows of a class in file order (the distance plays no part).
     """
-    counted_bins = bin_assignments
-    if train_order == "default" and is_synthetic is not None:
-        counted_bins = bin_assignments[np.logical_not(is_synthetic)]
+    if train_order == "author" or is_synthetic is None:
+        counted_bins = bin_assignments
+    else:
+        counted_bins = bin_assignments[~np.asarray(is_synthetic, dtype=bool)]
     bin_counts = Counter(counted_bins)
     sorted_bins = sorted(set(bin_assignments), key=lambda b: (-bin_counts[b], b))
     author_key = _author_sort_key(labels, source_positions, len(sample_ids)) if train_order == "author" else None
@@ -176,14 +178,14 @@ def create_curriculum(
     (position of each sample in the source file) are required, one per sample, for every strategy. The point
     strategies also use `bin_assignments`: the authors' order is a round-robin over the bins.
 
-    `is_synthetic` is a boolean mask with one entry per sample. None treats all samples as real.
-    The default density strategies exclude synthetic samples from their bin counts and include them in the order.
+    `is_synthetic` marks the oversampled rows, one bool per sample (None = every sample is real). Only the density
+    strategies with `default` use it: synthetic rows stay in the training order but do not count towards bin density.
     """
     n_samples = len(sample_ids)
     if len(normalized_distances) != n_samples or len(bin_assignments) != n_samples:
         raise ValueError("Length mismatch between sample_ids, distances, and bin_assignments")
-    if is_synthetic is not None and is_synthetic.shape != (n_samples,):
-        raise ValueError("is_synthetic must have one entry per sample")
+    if is_synthetic is not None and np.asarray(is_synthetic, dtype=bool).shape != (n_samples,):
+        raise ValueError("Length mismatch between sample_ids and is_synthetic")
 
     dist_map = {sid: float(d) for sid, d in zip(sample_ids, normalized_distances)}
     bin_map = {sid: int(b) for sid, b in zip(sample_ids, bin_assignments)}

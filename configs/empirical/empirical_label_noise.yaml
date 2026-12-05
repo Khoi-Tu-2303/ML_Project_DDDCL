@@ -1,0 +1,43 @@
+# Thực nghiệm nhiễu nhãn: dùng với tools/experiment/noise_run.py.
+# Thiết lập huấn luyện giữ như mốc sạch trong outputs/geometry_score (SMOTE tắt).
+# Script tự thêm vào runs_dir, run_suffix và tags phần ứng với từng (loại nhiễu, mức nhiễu).
+runs_dir: outputs/label_noise
+data_config: configs/data_hf.json
+architecture: configs/architecture/author.yaml
+datasets: [haberman, banknote, cancer, liver, pima]
+strategies: [no_curriculum, ddcl_density, ddcl_point]
+seeds: [0, 1, 2, 3, 4]
+epochs: 200
+batch_size: 32
+optimizer:
+  name: adam
+  lr: 0.001
+  weight_decay: 0.0
+  eps: 1.0e-7
+split:
+  train: 0.7
+  validation: 0.2
+  test: 0.1
+  stratify: true
+bins:
+  n_levels: 6
+  kde_grid_points: 200
+smote:
+  enabled: false
+train_order:
+  no_curriculum: default
+  curriculum_density: default
+  curriculum_point: default
+spl:
+  algorithm: author
+  warmup_epochs: 10
+  lambda_initial: 0.4
+  lambda_max: 0.6
+  growth: 1.1
+tracking:
+  mode: offline
+  project: dynamic-ddcl
+  tags: [empirical, label_noise]
+  auto_tags: [dataset, strategy]
+  run_name: "{dataset}_{strategy}_s{seed}"
+  run_suffix: "noise"

@@ -1,0 +1,50 @@
+# Thí nghiệm thứ tự học theo độ khó từ mạng (như empirical_oracle_order.yaml) trên bốn dataset còn lại.
+# Dùng bởi tools/experiment/oracle_order_multi.py. Thư mục và hậu tố viết ngắn để đường dẫn W&B không quá dài.
+runs_dir: outputs/oo
+data_config: configs/data_hf.json
+architecture: configs/architecture/author.yaml
+datasets:
+  - banknote
+  - breast_cancer_diagnostic
+  - cancer
+  - new_thyroid
+strategies:
+  - no_curriculum
+  - ddcl_density
+  - ddcl_point
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+epochs: 200
+batch_size: 32
+optimizer:
+  name: adam
+  lr: 0.001
+  weight_decay: 0.0
+  eps: 1.0e-7
+split:
+  train: 0.7
+  validation: 0.2
+  test: 0.1
+  stratify: true
+bins:
+  n_levels: 6
+  kde_grid_points: 200
+smote:
+  enabled: false
+  method: smote
+  k_neighbors: 3
+  bins_ratio: 0.5
+  classes: lowest
+  target: majority
+train_order:
+  no_curriculum: default  # biến thể nc_shuffle đổi thành shuffle trong script
+  curriculum_density: default
+  curriculum_point: default
+tracking:
+  mode: offline
+  project: dynamic-ddcl
+  tags: [empirical, oracle_order, score_difficulty]
+  auto_tags:
+    - dataset
+    - strategy
+  run_name: "{dataset}_{strategy}_s{seed}"
+  run_suffix: "oo"

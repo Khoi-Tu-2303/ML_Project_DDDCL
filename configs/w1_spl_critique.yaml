@@ -56,6 +56,32 @@ tn1:
   seeds: [0, 1, 2, 3, 4]
   conditions: [A, A_prime, B, C, D, E1, E2]
 
+tn1b:
+  datasets:
+    - pima
+    - haberman
+    - banknote
+    - clean1
+    - new_thyroid
+  strategies:
+    - ddcl_density
+    - ddcl_point
+  hidden_dims: [64, 32]
+  activation: relu
+  split:
+    train: 0.7
+    validation: 0.2
+    test: 0.1
+    stratify: true
+  bins:
+    n_levels: 5
+    kde_grid_points: 1000
+  warmup_epochs: 10
+  eval_epochs: 10
+  empty_easy_policy: no_update
+  lambdas: [0.4, 0.6, 0.8, 1.0, schedule]
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
 tn2:
   datasets:
     - pima

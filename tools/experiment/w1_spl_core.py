@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
-from scipy.stats import binom, kendalltau
+from scipy.stats import binom, kendalltau, spearmanr
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -168,6 +168,50 @@ def restore_training_state(
     torch.set_rng_state(snap["torch_rng"].clone())
     np.random.set_state(copy.deepcopy(snap["numpy_rng"]))
     random.setstate(copy.deepcopy(snap["python_rng"]))
+
+
+def compute_batch_order_divergence(ddcl_ranks: Sequence[int]) -> dict[str, float]:
+    """Compare true DDCL batch order against the actual SPL training order.
+
+    ``ddcl_ranks`` lists each trained batch's original Static DDCL batch index
+    in the exact order Algorithm 2 trains them (ascending by batch loss).
+    """
+    m = len(ddcl_ranks)
+    if m < 2 or len(set(ddcl_ranks)) < 2:
+        return {
+            "n_batches": float(m),
+            "spearman_rho": float("nan"),
+            "kendall_tau": float("nan"),
+            "inversion_rate": float("nan"),
+            "mean_abs_rank_shift": float("nan"),
+        }
+
+    ranks = [int(r) for r in ddcl_ranks]
+    spl_pos = list(range(m))
+    rho_val, _ = spearmanr(ranks, spl_pos)
+    tau_val, _ = kendalltau(ranks, spl_pos)
+
+    inversions = 0
+    total_pairs = m * (m - 1) // 2
+    for i in range(m):
+        ri = ranks[i]
+        for j in range(i + 1, m):
+            if ri > ranks[j]:
+                inversions += 1
+    inv_rate = inversions / total_pairs
+
+    # Relative DDCL rank inside this subset (0..m-1) vs SPL position (0..m-1)
+    sorted_unique = sorted(ranks)
+    ddcl_rel = [sorted_unique.index(r) for r in ranks]
+    shift = sum(abs(a - b) for a, b in zip(ddcl_rel, spl_pos)) / (m * (m - 1))
+
+    return {
+        "n_batches": float(m),
+        "spearman_rho": float("nan") if math.isnan(rho_val) else float(rho_val),
+        "kendall_tau": float("nan") if math.isnan(tau_val) else float(tau_val),
+        "inversion_rate": float(inv_rate),
+        "mean_abs_rank_shift": float(shift),
+    }
 
 
 def max_weight_diff(

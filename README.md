@@ -245,7 +245,7 @@ Mỗi dòng ứng với một thí nghiệm trong slide. Report W&B là các rep
 | 5 | Triển khai Self-Paced Learning | `tools/experiment/spl_factor_ablation.py <out_dir> <dataset> <strategy> both 0 29` (tương đương `spl.algorithm: author`, `spl.warmup_epochs: 10`); bảng: `tools/analysis/analyze_spl_factor_ablation.py`, `tools/analysis/analyze_spl_all_datasets.py` | [Authors-Style Self-Paced Learning per Dataset](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Authors-Style-Self-Paced-Learning-per-Dataset--VmlldzoxODM0NTQwNA) | SPL kiểu tác giả (warm-up 10 epoch, chỉ học tập batch dễ) giảm số bước cập nhật trọng số từ khoảng 28 500–31 100 xuống 16 800. Optical Digits khi đó đạt 98.1, sát paper (98.2–98.4). |
 | 6 | Ensemble: tác động của dữ liệu tác giả, split độc lập và khởi tạo độc lập | `tools/experiment/run_group_pipeline_on_author_files_all.sh` (ô S, gọi `group_pipeline_on_author_files.py`) và `tools/experiment/run_ensemble_member_independence_all.sh` (ô I, V, IV, gọi `ensemble_member_independence.py`) | [Independent Initialization and Validation Split in the DDCL Ensemble on the Authors' Data](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Independent-Initialization-and-Validation-Split-in-the-DDCL-Ensemble-on-the-Authors-Data--VmlldzoxODM0NTQ1MQ) | Chỉ đổi sang file train/test của tác giả đã đưa DDCL Ensemble trên Haberman từ 69.2 lên 95.8. Thêm khởi tạo và split độc lập thì đạt 97.7, sát paper (96.8). |
 
-### 4.1. Hạn chế: điểm độ khó hình học của DDCL không nhìn thấy lớp còn lại
+### 4.1. Hạn chế 1: điểm độ khó hình học của DDCL không nhìn thấy lớp còn lại
 
 #### Lập luận
 
@@ -303,7 +303,54 @@ Bài toán DDCL nhắm tới là bảng nhỏ, nhiều nhiễu, nơi ước lư�
 
 Trong tương lai, cần nghiên cứu các phương pháp đánh giá độ khó có khả năng khai thác thông tin liên lớp, đồng thời duy trì tính đơn giản và chi phí tính toán thấp của DDCL. Bên cạnh đó, cần xem xét các cơ chế kết hợp thông tin hình học với độ khó ước lượng từ mô hình một cách có kiểm soát, nhằm tăng độ tin cậy và khả năng thích ứng với dữ liệu nhỏ, nhiều nhiễu. Các hướng tiếp cận này cần được kiểm chứng thực nghiệm để đánh giá hiệu quả đối với chất lượng phân loại.
 
-### 4.2. Hạn chế: bước Self-Paced (Thuật toán 2) xóa thứ tự DDCL và ngưỡng $\lambda$ chưa hiệu chỉnh
+### 4.2. Hạn chế 2: Self-Paced loại theo cả batch làm giảm độ chọn lọc nhiễu
+
+#### Lập luận
+
+Self-Paced giữ hoặc loại **cả batch** (32 mẫu) theo loss trung bình `L_b < λ`, nên khả năng lọc nhãn nhiễu bị chặn bởi cách các nhãn nhiễu được chia vào batch. Giả định ẩn là nhãn sai dồn vào một số batch. DDCL xếp mẫu theo khoảng cách tới tâm lớp (tính bằng nhãn đã nhiễu) và mật độ, không có gì bảo đảm điều đó.
+
+Lấy ngẫu nhiên một mẫu train: $r$ là tỉ lệ nhiễu của batch chứa nó, $A = 1$ nếu batch đó bị loại, $\rho = \mathbb{E}[r]$ là tỉ lệ nhiễu chung, $q = P(A = 1)$. Độ chọn lọc $S$ ($S = 1$: lọc hoàn hảo; $S = 0$: loại nhiễu và sạch như nhau):
+
+$$S = P(\text{loại}\mid\text{nhiễu}) - P(\text{loại}\mid\text{sạch}) = \frac{\mathrm{Cov}(A,r)}{\rho(1-\rho)}$$
+
+Theo bất đẳng thức Cauchy–Schwarz, với $\sigma_r$ là độ lệch chuẩn của $r$:
+
+$$|S| \le \frac{\sigma_r\sqrt{q(1-q)}}{\rho(1-\rho)} \le \frac{\sigma_r}{2\rho(1-\rho)}$$
+
+- Với cách chia batch cho trước, cận đúng với mọi λ, mọi mô hình, mọi epoch. Chỉnh λ không vượt qua được.
+- Nếu nhiễu rải ngẫu nhiên, $\sigma_r \approx \sqrt{\rho(1-\rho)/m}$. Với $m = 32$ và $\rho = 0{,}2$, trần chỉ khoảng 0,22.
+- Muốn lọc tốt cần $\sigma_r$ lớn. Đây mới là điều kiện cần: loss còn phải tách được mẫu nhiễu khỏi mẫu sạch quanh λ.
+
+#### Thí nghiệm
+
+| # | Thí nghiệm | Script sinh ra | W&B | Run cho thấy điều gì |
+|--:|---|---|---|---|
+| F1 | Nhiễu NCAR 0, 10, 20, 30% trên `cancer`, `banknote`, `pima`, `haberman`, `liver`; 3 thứ tự (ngẫu nhiên, SP-DDCL-Density, SP-DDCL-Point) và đối chứng oracle (đẩy mọi mẫu bị lật xuống cuối; không chạy ở 0%) × 30 seed (2.250 run) | `tools/experiment/lambda_filter_run.py` với `configs/empirical/empirical_lambda_filter.yaml`; trần và S: `tools/analysis/lambda_filter_bound.py`; hình: `tools/plot/plot_lambda_selectivity.py`; report: `tools/report/wandb_lambda_filter_report.py` | [Batch-Level Self-Paced Filtering Limits Noise Selectivity](https://forge.coreweave.com/wandb/dnphat/dynamic-ddcl/reports/Batch-Level-Self-Paced-Filtering-Limits-Noise-Selectivity--VmlldzoxODQxMTA4Mw==) (tag `lambda_filter`) | Thứ tự ngẫu nhiên gần như không lọc được; DDCL chỉ gom nhiễu ở một số tập; oracle nâng S rõ rệt trên 4/5 tập nhưng `liver` vẫn gần 0. |
+
+Nhiễu 20%, trung bình 30 seed. Trần ở dạng chặt (dùng q đo được), tính ở từng epoch chấm điểm rồi lấy trung bình; không run nào vượt trần.
+
+| Dataset | σ_r ngẫu nhiên | σ_r Density | σ_r Point | Trần S Density | Trần S Point | S ngẫu nhiên | S Density | S Point | S oracle |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| cancer | 0,065 | 0,246 | 0,254 | 0,64 | 0,67 | 0,01 | 0,48 | 0,49 | 0,89 |
+| banknote | 0,069 | 0,139 | 0,124 | 0,42 | 0,38 | 0,11 | 0,30 | 0,28 | 0,98 |
+| pima | 0,067 | 0,100 | 0,091 | 0,21 | 0,17 | 0,01 | 0,12 | 0,09 | 0,57 |
+| haberman | 0,066 | 0,106 | 0,086 | 0,23 | 0,08 | 0,01 | 0,16 | 0,03 | 0,52 |
+| liver | 0,068 | 0,071 | 0,065 | 0,02 | 0,01 | 0,00 | 0,00 | 0,00 | 0,03 |
+
+- Thứ tự ngẫu nhiên gần như không lọc được.
+- DDCL chỉ giúp ở một số tập: `cancer` gom nhiễu mạnh, `liver` không gom hơn ngẫu nhiên. Ngay ở tập tốt nhất, S mới đạt khoảng 0,5.
+- Oracle cho thấy gom nhiễu có tác dụng nhưng chưa đủ: `liver` vẫn gần 0.
+
+**Phạm vi của bằng chứng:**
+
+- Chỉ xét nhiễu NCAR, 5 bộ dữ liệu nhị phân, SMOTE tắt, SPL theo ý định của tác giả.
+- Hạn chế này nói về khả năng lọc nhiễu, chưa chứng minh nó làm giảm accuracy một cách tổng quát.
+
+#### Hướng nghiên cứu tiếp
+
+Chọn theo từng mẫu thay vì từng batch, ví dụ giữ một phân vị loss nhỏ nhất trong mỗi lớp. Cách này không còn bị trần $\sigma_r$, nhưng vẫn cần loss tách được mẫu nhiễu. Hướng này chưa được thử nghiệm.
+
+### 4.3. Hạn chế bổ sung: bước Self-Paced xóa thứ tự DDCL và ngưỡng $\lambda$ chưa hiệu chỉnh
 
 #### Lập luận
 
@@ -373,7 +420,7 @@ Năm nhóm thí nghiệm tất định (`float64`, CPU, tắt dropout và xáo t
 
 Cần tách rõ hai vai trò thay vì để bước sắp xếp theo loss ghi đè lên prior hình học: sử dụng thứ tự DDCL để mở rộng dần **tập ứng viên** được phép xét theo từng epoch, trong khi phản hồi loss chỉ chọn lọc batch bên trong tập ứng viên đó theo **ngưỡng phân vị thích nghi** thay cho ngưỡng tuyệt đối `0.4–0.6`. Cách tiếp cận này vừa bảo toàn thứ tự prior của DDCL vừa tự co giãn theo số lớp $K$ và mức nhiễu của từng tập dữ liệu.
 
-### 4.3. Ba điểm mạnh của phương pháp (có bằng chứng từ Đọc hiểu và Tái lập)
+### 4.4. Ba điểm mạnh của phương pháp
 
 Chi tiết khảo sát tài liệu và đối chiếu đầy đủ nằm trong [`docs/24_FINAL_CRITIQUE_OVERVIEW.md`](docs/24_FINAL_CRITIQUE_OVERVIEW.md).
 
@@ -391,7 +438,7 @@ ML_Project_DDDCL/
 │   ├── single_model.yaml         #   6 chiến lược trên từng mô hình đơn (Table 1, 2)
 │   ├── ensemble.yaml             #   Standard / DDCL Ensemble (Table 3)
 │   ├── w1_spl_critique.yaml      #   Thí nghiệm W1: bất biến thứ tự batch và ngưỡng cứng SPL (TN1–TN4)
-│   ├── empirical/                #   Thí nghiệm W3: độ khó hình học, oracle order, label noise, pacing
+│   ├── empirical/                #   Thí nghiệm W3: độ khó hình học, oracle order, label noise, pacing, lọc theo batch
 │   ├── data_hf.json              #   Dataset Hugging Face: repo, commit, checksum manifest
 │   ├── architecture/             #   default.yaml (MLP 64-32), author.yaml (mạng từng dataset của tác giả)
 │   └── plot/                     #   Cấu hình vẽ: error_loss, confusion_matrix, loss_order/, loss_author_arch/

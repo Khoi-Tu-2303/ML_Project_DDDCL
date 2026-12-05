@@ -1,0 +1,43 @@
+# Thực nghiệm ngưỡng tuyệt đối lambda khi có nhiễu NCAR: dùng với tools/experiment/lambda_filter_run.py.
+# Thiết lập huấn luyện giữ như empirical_label_noise.yaml (SMOTE tắt, SPL theo ý định tác giả, warm-up 10 epoch).
+# Script tự thêm vào runs_dir, run_suffix và tags phần ứng với từng (nhánh, mức nhiễu).
+runs_dir: outputs/lambda_filter
+data_config: configs/data_hf.json
+architecture: configs/architecture/author.yaml
+datasets: [haberman, banknote, cancer, liver, pima]
+strategies: [self_paced, sp_ddcl_density, sp_ddcl_point]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+epochs: 200
+batch_size: 32
+optimizer:
+  name: adam
+  lr: 0.001
+  weight_decay: 0.0
+  eps: 1.0e-7
+split:
+  train: 0.7
+  validation: 0.2
+  test: 0.1
+  stratify: true
+bins:
+  n_levels: 6
+  kde_grid_points: 200
+smote:
+  enabled: false
+train_order:
+  no_curriculum: default
+  curriculum_density: default
+  curriculum_point: default
+spl:
+  algorithm: author
+  warmup_epochs: 10
+  lambda_initial: 0.4
+  lambda_max: 0.6
+  growth: 1.1
+tracking:
+  mode: offline
+  project: dynamic-ddcl
+  tags: [empirical, demonstration, lambda_filter]
+  auto_tags: [dataset, strategy]
+  run_name: "{dataset}_{strategy}_s{seed}_lambda_filter"
+  run_suffix: "lambda_filter"
